@@ -2,11 +2,12 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v19';
+  var PLUGIN_VER = 'v20';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
   var lastModalAt = 0;
+  var lastAutoReloadAt = 0;
 
   var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
@@ -464,6 +465,25 @@
     } catch (e) {}
   }
 
+  function ensureRuMainIfNeeded() {
+    try {
+      if (getStartMode() !== 'ru') return;
+      if (lastRenderedMode === 'ru') return;
+
+      var now = Date.now();
+      if (now - lastAutoReloadAt < 1500) return;
+
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+
+      if (!active || active.component === 'main') {
+        lastAutoReloadAt = now;
+        reloadMain('ru');
+      }
+    } catch (e) {}
+  }
+
   function patchMainScreen() {
     try {
       if (!window.Lampa || !Lampa.Api || !Lampa.Api.sources || !Lampa.Api.sources.tmdb) return;
@@ -475,7 +495,11 @@
       var originalMain = tmdb.main;
 
       tmdb.main = function (params, oncomplite, onerror) {
-        if (currentMode === 'standard' && typeof originalMain === 'function') {
+        var sm = getStartMode();
+        var forcedRu = !!(params && params.ru_mode === 'ru');
+        var useStandard = !forcedRu && (sm === 'standard' || (sm === 'ask' && currentMode === 'standard'));
+
+        if (useStandard && typeof originalMain === 'function') {
           lastRenderedMode = 'standard';
           return originalMain.call(this, params, oncomplite, onerror);
         }
@@ -574,30 +598,33 @@
     }
   }
 
-  function tryShowOnResume() {
+  function handleAppResume() {
     try {
-      if (getStartMode() !== 'ask') return;
-
+      var sm = getStartMode();
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
         ? Lampa.Activity.active()
         : null;
 
-      if (!active || active.component === 'main') {
+      if (active && active.component !== 'main') return;
+
+      if (sm === 'ask') {
         setTimeout(showModeModal, 300);
+      } else if (sm === 'ru') {
+        setTimeout(ensureRuMainIfNeeded, 300);
       }
     } catch (e) {}
   }
 
   function hookAppResume() {
     try {
-      document.addEventListener('resume', tryShowOnResume, false);
+      document.addEventListener('resume', handleAppResume, false);
 
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) tryShowOnResume();
+        if (!document.hidden) handleAppResume();
       });
 
       window.addEventListener('pageshow', function (e) {
-        if (e && e.persisted) tryShowOnResume();
+        if (e && e.persisted) handleAppResume();
       });
     } catch (e) {}
   }
@@ -644,6 +671,7 @@
   function resetAllSettings() {
     try {
       Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
+      currentMode = 'ru';
       var blocks = getBlocksConfig();
       for (var i = 0; i < blocks.length; i++) {
         Lampa.Storage.set(PLUGIN_ID + '_block_' + blocks[i].id, true);
@@ -687,6 +715,9 @@
         field: {
           name: 'Режим при запуске',
           description: 'Как открывать главную страницу при старте (' + PLUGIN_VER + ')'
+        },
+        onChange: function (value) {
+          currentMode = value === 'standard' ? 'standard' : 'ru';
         }
       });
 
@@ -820,16 +851,8 @@
       if (sm === 'ask') {
         setTimeout(showModeModal, 800);
       } else if (sm === 'ru') {
-        setTimeout(function () {
-          try {
-            var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
-              ? Lampa.Activity.active()
-              : null;
-            if (lastRenderedMode !== 'ru' && (!active || active.component === 'main')) {
-              reloadMain('ru');
-            }
-          } catch (e) {}
-        }, 500);
+        setTimeout(ensureRuMainIfNeeded, 800);
+        setTimeout(ensureRuMainIfNeeded, 2000);
       }
 
       hookAppResume();
