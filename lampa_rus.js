@@ -29,15 +29,17 @@
     return function (call) {
       Lampa.Api.sources.tmdb.get(
         endpoint,
-        {},
+        { page: 1 },
         function (json) {
           json = json || {};
           json.title = title;
+          json.url = endpoint;
+          json.source = 'tmdb';
           if (!Array.isArray(json.results)) json.results = [];
           call(json);
         },
         function () {
-          call({ title: title, results: [] });
+          call({ title: title, url: endpoint, source: 'tmdb', results: [] });
         }
       );
     };
@@ -57,7 +59,7 @@
           '&first_air_date.gte=' + dateFrom +
           '&first_air_date.lte=' + today +
           '&without_genres=99,10763,10764,10767' +
-          '&sort_by=first_air_date.desc&vote_count.gte=3&page=1'
+          '&sort_by=first_air_date.desc&vote_count.gte=3'
       ),
       makeTmdbPart(
         'Новые русские фильмы',
@@ -65,7 +67,7 @@
           '&primary_release_date.gte=' + dateFrom +
           '&primary_release_date.lte=' + today +
           '&without_genres=99' +
-          '&sort_by=primary_release_date.desc&vote_count.gte=3&page=1'
+          '&sort_by=primary_release_date.desc&vote_count.gte=3'
       ),
       makeTmdbPart(
         'Русские мелодрамы',
@@ -73,7 +75,7 @@
           '&with_genres=' + GENRE_MELODRAMA +
           '&primary_release_date.gte=' + meloFrom +
           '&primary_release_date.lte=' + today +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2&page=1'
+          '&sort_by=primary_release_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
         'Русские сериалы-детективы',
@@ -82,7 +84,7 @@
           '&first_air_date.gte=' + detectiveFrom +
           '&first_air_date.lte=' + today +
           '&without_genres=99,10763,10764,10767' +
-          '&sort_by=first_air_date.desc&vote_count.gte=2&page=1'
+          '&sort_by=first_air_date.desc&vote_count.gte=2'
       )
     ];
   }
@@ -99,7 +101,6 @@
     tmdb.main = function (params, oncomplite, onerror) {
       var cfg = getSettings();
 
-      // Если скрытие выключено — отдаём стандартную главную
       if (!cfg.hideDefaults && typeof originalMain === 'function') {
         return originalMain.call(this, params, oncomplite, onerror);
       }
