@@ -136,7 +136,7 @@
         'Лучшие советские сериалы',
         'discover/tv?with_origin_country=SU&with_original_language=ru' +
           '&first_air_date.lte=1991-12-31' + tvJunk +
-          '&sort_by=popularity.desc&vote_average.gte=6.5&vote_count.gte=5'
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
 
       // Блок 2. Фильмы (без сериалов)
@@ -164,7 +164,7 @@
         'Советская классика',
         'discover/movie?with_origin_country=SU&with_original_language=ru' +
           '&primary_release_date.lte=1991-12-31' + movieJunk +
-          '&sort_by=popularity.desc&vote_average.gte=6.5&vote_count.gte=15'
+          '&sort_by=vote_average.desc&vote_count.gte=20'
       ),
 
       // Блок 3. Мультсериалы
@@ -180,14 +180,14 @@
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&first_air_date.lte=' + today +
-          '&sort_by=popularity.desc&vote_average.gte=6.0&vote_count.gte=5'
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
         'Лучшие советские мультсериалы',
         'discover/tv?with_origin_country=SU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&first_air_date.lte=1991-12-31' +
-          '&sort_by=popularity.desc&vote_count.gte=3'
+          '&sort_by=vote_average.desc&vote_count.gte=3'
       ),
 
       // Блок 4. Мультфильмы (полнометражные)
@@ -211,7 +211,7 @@
         'discover/movie?with_origin_country=SU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&primary_release_date.lte=1991-12-31' +
-          '&sort_by=popularity.desc&vote_average.gte=6.5&vote_count.gte=5'
+          '&sort_by=vote_average.desc&vote_count.gte=10'
       ),
 
       // Блок 5. Детские фильмы
@@ -220,14 +220,14 @@
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_FAMILY +
           '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
         'Советские детские фильмы',
         'discover/movie?with_origin_country=SU&with_original_language=ru' +
           '&with_genres=' + GENRE_FAMILY +
           '&primary_release_date.lte=1991-12-31' + movieJunk +
-          '&sort_by=popularity.desc&vote_average.gte=6.5&vote_count.gte=5'
+          '&sort_by=vote_average.desc&vote_count.gte=10'
       )
     ];
   }
