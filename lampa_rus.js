@@ -2,12 +2,20 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v21';
+  var PLUGIN_VER = 'v22';
+  var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
+  var MAX_CONCURRENT = 4;
+
+  var initialized = false;
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
   var lastModalAt = 0;
   var lastAutoReloadAt = 0;
+
+  var responseCache = {};
+  var requestQueue = [];
+  var activeRequests = 0;
 
   var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
@@ -19,9 +27,18 @@
   var GENRE_MYSTERY = 9648;
   var GENRE_MELODRAMA = 10749;
   var GENRE_FAMILY = 10751;
+  var GENRE_WAR = 10752;
   var GENRE_TV_SCIFI_FANTASY = 10765;
   var GENRE_SOAP = 10766;
   var GENRE_TV_WAR_POLITICS = 10768;
+
+  function logWarn(ctx, err) {
+    try {
+      if (window.console && typeof console.warn === 'function') {
+        console.warn('[lampa_rus ' + PLUGIN_VER + '] ' + ctx + ':', err);
+      }
+    } catch (e) {}
+  }
 
   function formatToday() {
     var d = new Date();
@@ -34,7 +51,9 @@
     try {
       var val = Lampa.Storage.get(PLUGIN_ID + '_start_mode', 'ask');
       if (val === 'ru' || val === 'standard' || val === 'ask') return val;
-    } catch (e) {}
+    } catch (e) {
+      logWarn('getStartMode', e);
+    }
     return 'ask';
   }
 
@@ -43,7 +62,9 @@
       var val = Lampa.Storage.get(PLUGIN_ID + '_' + key, defaultVal);
       if (val === false || val === 'false') return false;
       if (val === true || val === 'true') return true;
-    } catch (e) {}
+    } catch (e) {
+      logWarn('getBool', e);
+    }
     return defaultVal;
   }
 
@@ -54,6 +75,7 @@
     var tvJunk = '&without_genres=99,10763,10764,10767,' + GENRE_ANIMATION;
     var tvMeloExclude = '&without_genres=99,10763,10764,10767,16,80,9648,35,10759,10765';
     var movieJunk = '&without_genres=99,' + GENRE_ANIMATION;
+    var sovietCountry = 'with_origin_country=SU%7CRU&with_original_language=ru';
 
     return [
       {
@@ -128,7 +150,7 @@
           },
           {
             id: 'series_history',
-            title: 'Исторические сериалы',
+            title: 'Исторические и военные сериалы',
             endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
               '&with_genres=' + GENRE_TV_WAR_POLITICS +
               '&first_air_date.lte=' + today + tvJunk +
@@ -136,7 +158,7 @@
           },
           {
             id: 'series_history_best',
-            title: 'Лучшие исторические сериалы',
+            title: 'Лучшие исторические и военные сериалы',
             endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
               '&with_genres=' + GENRE_TV_WAR_POLITICS +
               '&first_air_date.gte=' + recentFrom3Y +
@@ -234,17 +256,17 @@
           },
           {
             id: 'movies_history',
-            title: 'Исторические фильмы',
+            title: 'Исторические и военные фильмы',
             endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
-              '&with_genres=' + GENRE_HISTORY +
+              '&with_genres=' + GENRE_HISTORY + '%7C' + GENRE_WAR +
               '&primary_release_date.lte=' + today + movieJunk +
               '&sort_by=primary_release_date.desc&vote_count.gte=2'
           },
           {
             id: 'movies_history_best',
-            title: 'Лучшие исторические фильмы',
+            title: 'Лучшие исторические и военные фильмы',
             endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
-              '&with_genres=' + GENRE_HISTORY +
+              '&with_genres=' + GENRE_HISTORY + '%7C' + GENRE_WAR +
               '&primary_release_date.gte=' + recentFrom3Y +
               '&primary_release_date.lte=' + today + movieJunk +
               '&sort_by=vote_average.desc&vote_count.gte=5'
@@ -334,21 +356,21 @@
           {
             id: 'soviet_series',
             title: 'Советские сериалы',
-            endpoint: 'discover/tv?with_origin_country=SU&with_original_language=ru' +
+            endpoint: 'discover/tv?' + sovietCountry +
               '&first_air_date.lte=1991-12-31' + tvJunk +
               '&sort_by=vote_average.desc&vote_count.gte=5'
           },
           {
             id: 'soviet_movies',
             title: 'Советские фильмы',
-            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+            endpoint: 'discover/movie?' + sovietCountry +
               '&primary_release_date.lte=1991-12-31' + movieJunk +
               '&sort_by=vote_average.desc&vote_count.gte=20'
           },
           {
             id: 'soviet_cartoons_tv',
             title: 'Советские мультсериалы',
-            endpoint: 'discover/tv?with_origin_country=SU&with_original_language=ru' +
+            endpoint: 'discover/tv?' + sovietCountry +
               '&with_genres=' + GENRE_ANIMATION +
               '&first_air_date.lte=1991-12-31' +
               '&sort_by=vote_average.desc&vote_count.gte=3'
@@ -356,7 +378,7 @@
           {
             id: 'soviet_cartoons_movie',
             title: 'Советские мультфильмы',
-            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+            endpoint: 'discover/movie?' + sovietCountry +
               '&with_genres=' + GENRE_ANIMATION +
               '&primary_release_date.lte=1991-12-31' +
               '&sort_by=vote_average.desc&vote_count.gte=10'
@@ -364,7 +386,7 @@
           {
             id: 'soviet_kids',
             title: 'Советские детские фильмы',
-            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+            endpoint: 'discover/movie?' + sovietCountry +
               '&with_genres=' + GENRE_FAMILY +
               '&primary_release_date.lte=1991-12-31' + movieJunk +
               '&sort_by=vote_average.desc&vote_count.gte=10'
@@ -407,6 +429,7 @@
         saved = JSON.parse(saved);
       }
     } catch (e) {
+      logWarn('getSavedRowOrder', e);
       saved = null;
     }
 
@@ -439,7 +462,9 @@
   function saveRowOrder(order) {
     try {
       Lampa.Storage.set(PLUGIN_ID + '_row_order', order);
-    } catch (e) {}
+    } catch (e) {
+      logWarn('saveRowOrder', e);
+    }
   }
 
   function filterCards(results) {
@@ -463,27 +488,84 @@
     return withPoster.length ? withPoster : results;
   }
 
+  function pumpQueue() {
+    while (activeRequests < MAX_CONCURRENT && requestQueue.length > 0) {
+      var task = requestQueue.shift();
+      activeRequests += 1;
+      executeTask(task);
+    }
+  }
+
+  function executeTask(task) {
+    var finished = false;
+
+    function done(payload) {
+      if (finished) return;
+      finished = true;
+      activeRequests = Math.max(0, activeRequests - 1);
+      try {
+        task.call(payload);
+      } catch (e) {
+        logWarn('task.call', e);
+      }
+      pumpQueue();
+    }
+
+    try {
+      Lampa.Api.sources.tmdb.get(
+        task.endpoint,
+        { page: 1 },
+        function (json) {
+          json = json || {};
+          var filtered = filterCards(json.results);
+          var payload = {
+            title: task.title,
+            url: task.endpoint,
+            source: 'tmdb',
+            results: filtered,
+            page: json.page || 1,
+            total_pages: json.total_pages || 1
+          };
+          if (filtered.length > 0) {
+            responseCache[task.endpoint] = {
+              ts: Date.now(),
+              results: filtered,
+              total_pages: payload.total_pages
+            };
+          }
+          done(payload);
+        },
+        function () {
+          done({ title: task.title, url: task.endpoint, source: 'tmdb', results: [] });
+        }
+      );
+    } catch (e) {
+      logWarn('executeTask', e);
+      done({ title: task.title, url: task.endpoint, source: 'tmdb', results: [] });
+    }
+  }
+
   function makeTmdbPart(title, endpoint) {
     return function (call) {
-      try {
-        Lampa.Api.sources.tmdb.get(
-          endpoint,
-          { page: 1 },
-          function (json) {
-            json = json || {};
-            json.title = title;
-            json.url = endpoint;
-            json.source = 'tmdb';
-            json.results = filterCards(json.results);
-            call(json);
-          },
-          function () {
-            call({ title: title, url: endpoint, source: 'tmdb', results: [] });
-          }
-        );
-      } catch (e) {
-        call({ title: title, url: endpoint, source: 'tmdb', results: [] });
+      var cached = responseCache[endpoint];
+      if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+        call({
+          title: title,
+          url: endpoint,
+          source: 'tmdb',
+          results: cached.results.slice(),
+          page: 1,
+          total_pages: cached.total_pages
+        });
+        return;
       }
+
+      requestQueue.push({
+        title: title,
+        endpoint: endpoint,
+        call: call
+      });
+      pumpQueue();
     };
   }
 
@@ -525,12 +607,18 @@
         ru_ts: Date.now()
       };
 
-      if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+
+      if (active && active.component === 'main' && typeof Lampa.Activity.replace === 'function') {
         Lampa.Activity.replace(activityParams);
       } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
         Lampa.Activity.push(activityParams);
       }
-    } catch (e) {}
+    } catch (e) {
+      logWarn('reloadMain', e);
+    }
   }
 
   function ensureRuMainIfNeeded() {
@@ -549,7 +637,9 @@
         lastAutoReloadAt = now;
         reloadMain('ru');
       }
-    } catch (e) {}
+    } catch (e) {
+      logWarn('ensureRuMainIfNeeded', e);
+    }
   }
 
   function patchMainScreen() {
@@ -576,7 +666,9 @@
         var parts = buildRuParts();
         Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
-    } catch (e) {}
+    } catch (e) {
+      logWarn('patchMainScreen', e);
+    }
   }
 
   function showModeModal() {
@@ -616,7 +708,9 @@
         stopTimer();
         try {
           Lampa.Modal.close();
-        } catch (e) {}
+        } catch (e) {
+          logWarn('Modal.close', e);
+        }
       }
 
       function applyMode(newMode) {
@@ -662,6 +756,7 @@
         }
       }, 1000);
     } catch (e) {
+      logWarn('showModeModal', e);
       isModalOpen = false;
     }
   }
@@ -680,10 +775,12 @@
       } else if (sm === 'ru') {
         setTimeout(ensureRuMainIfNeeded, 300);
       }
-    } catch (e) {}
+    } catch (e) {
+      logWarn('handleAppResume', e);
+    }
   }
 
-  function hookAppResume() {
+  function hookAppEvents() {
     try {
       document.addEventListener('resume', handleAppResume, false);
 
@@ -694,7 +791,23 @@
       window.addEventListener('pageshow', function (e) {
         if (e && e.persisted) handleAppResume();
       });
-    } catch (e) {}
+
+      if (window.Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('activity', function (e) {
+          try {
+            if (e && e.type === 'start' && e.component === 'main') {
+              if (getStartMode() === 'ru' && lastRenderedMode !== 'ru') {
+                setTimeout(ensureRuMainIfNeeded, 200);
+              }
+            }
+          } catch (err) {
+            logWarn('activityListener', err);
+          }
+        });
+      }
+    } catch (e) {
+      logWarn('hookAppEvents', e);
+    }
   }
 
   function addLeftMenuButton() {
@@ -733,7 +846,9 @@
       });
 
       $menuList.append(item);
-    } catch (e) {}
+    } catch (e) {
+      logWarn('addLeftMenuButton', e);
+    }
   }
 
   function backToSettings() {
@@ -741,10 +856,34 @@
       if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
         Lampa.Controller.toggle('settings_component');
       }
-    } catch (e) {}
+    } catch (e) {
+      logWarn('backToSettings', e);
+    }
   }
 
-  function openBlockRowsSelect(block) {
+  function closeSettingsCompletely() {
+    try {
+      if (Lampa.Settings && typeof Lampa.Settings.close === 'function') {
+        Lampa.Settings.close();
+        return;
+      }
+      if (Lampa.Controller && typeof Lampa.Controller.back === 'function') {
+        Lampa.Controller.back();
+        setTimeout(function () {
+          try {
+            var enabled = Lampa.Controller.enabled();
+            if (enabled && (enabled.name === 'settings' || enabled.name === 'settings_component')) {
+              Lampa.Controller.back();
+            }
+          } catch (e) {}
+        }, 50);
+      }
+    } catch (e) {
+      logWarn('closeSettingsCompletely', e);
+    }
+  }
+
+  function openBlockRowsSelect(block, focusRowId) {
     try {
       if (!window.Lampa || !Lampa.Select) return;
 
@@ -756,7 +895,8 @@
           title: (enabled ? '✓ ' : '✗ ') + row.title,
           subtitle: enabled ? 'Показывается на главной' : 'Скрыт',
           rowId: row.id,
-          enabled: enabled
+          enabled: enabled,
+          selected: row.id === focusRowId
         });
       }
 
@@ -766,25 +906,27 @@
         onSelect: function (item) {
           try {
             Lampa.Storage.set(PLUGIN_ID + '_row_' + item.rowId, !item.enabled);
-          } catch (e) {}
-          openBlockRowsSelect(block);
+          } catch (e) {
+            logWarn('toggleRow', e);
+          }
+          openBlockRowsSelect(block, item.rowId);
         },
         onBack: function () {
           backToSettings();
         }
       });
     } catch (e) {
+      logWarn('openBlockRowsSelect', e);
       backToSettings();
     }
   }
 
-  function moveRowInOrder(rowId, action) {
+  function getActiveRowIds() {
     var data = getAllRowsMap();
     var map = data.map;
     var fullOrder = getSavedRowOrder();
-
-    // Список только видимых (включённых) рядов в текущем порядке
     var activeIds = [];
+
     for (var i = 0; i < fullOrder.length; i++) {
       var id = fullOrder[i];
       var entry = map[id];
@@ -794,8 +936,15 @@
       }
     }
 
+    return activeIds;
+  }
+
+  function moveRowInOrder(rowId, action) {
+    var fullOrder = getSavedRowOrder();
+    var activeIds = getActiveRowIds();
+
     var idx = activeIds.indexOf(rowId);
-    if (idx === -1) return;
+    if (idx === -1) return { pos: 1, total: activeIds.length };
 
     var newIdx = idx;
     if (action === 'top') newIdx = 0;
@@ -803,73 +952,77 @@
     else if (action === 'down') newIdx = Math.min(activeIds.length - 1, idx + 1);
     else if (action === 'bottom') newIdx = activeIds.length - 1;
 
-    if (newIdx === idx) return;
+    if (newIdx !== idx) {
+      activeIds.splice(idx, 1);
+      activeIds.splice(newIdx, 0, rowId);
 
-    activeIds.splice(idx, 1);
-    activeIds.splice(newIdx, 0, rowId);
-
-    // Собираем обратно полный список: сначала новый порядок активных, затем скрытые
-    var hiddenIds = [];
-    for (var j = 0; j < fullOrder.length; j++) {
-      if (activeIds.indexOf(fullOrder[j]) === -1) {
-        hiddenIds.push(fullOrder[j]);
+      var hiddenIds = [];
+      for (var j = 0; j < fullOrder.length; j++) {
+        if (activeIds.indexOf(fullOrder[j]) === -1) {
+          hiddenIds.push(fullOrder[j]);
+        }
       }
+
+      saveRowOrder(activeIds.concat(hiddenIds));
     }
 
-    saveRowOrder(activeIds.concat(hiddenIds));
+    return { pos: newIdx + 1, total: activeIds.length };
   }
 
-  function openRowMoveActions(rowId, rowTitle, pos, total) {
+  function openRowMoveActions(rowId, rowTitle, pos, total, focusAction) {
     try {
       if (!window.Lampa || !Lampa.Select) return;
 
       var actions = [
-        { title: 'На самый верх (1-е место)', action: 'top' },
-        { title: 'Поднять выше', action: 'up' },
-        { title: 'Опустить ниже', action: 'down' },
-        { title: 'В самый низ', action: 'bottom' }
+        { title: 'На самый верх (1-е место)', action: 'top', selected: focusAction === 'top' },
+        { title: 'Поднять выше', action: 'up', selected: focusAction === 'up' },
+        { title: 'Опустить ниже', action: 'down', selected: focusAction === 'down' },
+        { title: 'В самый низ', action: 'bottom', selected: focusAction === 'bottom' }
       ];
 
       Lampa.Select.show({
         title: pos + '/' + total + ' — ' + rowTitle,
         items: actions,
         onSelect: function (item) {
-          moveRowInOrder(rowId, item.action);
-          openRowOrderSelect();
+          var res = moveRowInOrder(rowId, item.action);
+          if (item.action === 'up' || item.action === 'down') {
+            openRowMoveActions(rowId, rowTitle, res.pos, res.total, item.action);
+          } else {
+            openRowOrderSelect(rowId);
+          }
         },
         onBack: function () {
-          openRowOrderSelect();
+          openRowOrderSelect(rowId);
         }
       });
     } catch (e) {
-      openRowOrderSelect();
+      logWarn('openRowMoveActions', e);
+      openRowOrderSelect(rowId);
     }
   }
 
-  function openRowOrderSelect() {
+  function openRowOrderSelect(focusRowId) {
     try {
       if (!window.Lampa || !Lampa.Select) return;
 
       var data = getAllRowsMap();
       var map = data.map;
-      var order = getSavedRowOrder();
+      var activeIds = getActiveRowIds();
       var items = [];
-      var pos = 0;
 
-      for (var i = 0; i < order.length; i++) {
-        var id = order[i];
+      for (var i = 0; i < activeIds.length; i++) {
+        var id = activeIds[i];
         var entry = map[id];
         if (!entry) continue;
-        if (!getBool('block_' + entry.blockId, true)) continue;
-        if (!getBool('row_' + id, true)) continue;
 
-        pos += 1;
+        var pos = i + 1;
         items.push({
           title: pos + '. ' + entry.row.title,
           subtitle: entry.blockTitle,
           rowId: id,
           rowTitle: entry.row.title,
-          pos: pos
+          pos: pos,
+          selected: id === focusRowId
         });
       }
 
@@ -887,13 +1040,14 @@
         title: 'Порядок рядов (выберите ряд)',
         items: items,
         onSelect: function (item) {
-          openRowMoveActions(item.rowId, item.rowTitle, item.pos, total);
+          openRowMoveActions(item.rowId, item.rowTitle, item.pos, total, null);
         },
         onBack: function () {
           backToSettings();
         }
       });
     } catch (e) {
+      logWarn('openRowOrderSelect', e);
       backToSettings();
     }
   }
@@ -913,6 +1067,7 @@
         }
       }
       saveRowOrder(defaultOrder);
+      responseCache = {};
 
       if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
         Lampa.Noty.show('Настройки и порядок рядов сброшены');
@@ -920,7 +1075,9 @@
       if (Lampa.Settings && typeof Lampa.Settings.update === 'function') {
         Lampa.Settings.update();
       }
-    } catch (e) {}
+    } catch (e) {
+      logWarn('resetAllSettings', e);
+    }
   }
 
   function addSettingsSection() {
@@ -998,7 +1155,7 @@
               description: 'Включить или скрыть отдельные подборки (' + block.rows.length + ' шт.)'
             },
             onChange: function () {
-              openBlockRowsSelect(block);
+              openBlockRowsSelect(block, null);
             }
           });
         })(blocks[k]);
@@ -1015,7 +1172,7 @@
           description: 'Переместить любой ряд выше, ниже, на самый верх или в самый низ'
         },
         onChange: function () {
-          openRowOrderSelect();
+          openRowOrderSelect(null);
         }
       });
 
@@ -1033,17 +1190,15 @@
         },
         field: {
           name: 'Применить и обновить главную',
-          description: 'Перезагрузить главную страницу с новыми настройками'
+          description: 'Закрыть настройки и перезагрузить главную страницу'
         },
         onChange: function () {
           var sm = getStartMode();
           var targetMode = sm === 'standard' ? 'standard' : 'ru';
-          if (Lampa.Controller && typeof Lampa.Controller.back === 'function') {
-            Lampa.Controller.back();
-          }
+          closeSettingsCompletely();
           setTimeout(function () {
             reloadMain(targetMode);
-          }, 150);
+          }, 200);
         }
       });
 
@@ -1061,7 +1216,9 @@
           resetAllSettings();
         }
       });
-    } catch (e) {}
+    } catch (e) {
+      logWarn('addSettingsSection', e);
+    }
   }
 
   function applyInitialMode() {
@@ -1070,22 +1227,25 @@
   }
 
   function init() {
+    if (initialized) return;
+    initialized = true;
+
     try {
       applyInitialMode();
       addSettingsSection();
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
+      hookAppEvents();
 
       var sm = getStartMode();
       if (sm === 'ask') {
         setTimeout(showModeModal, 800);
       } else if (sm === 'ru') {
         setTimeout(ensureRuMainIfNeeded, 800);
-        setTimeout(ensureRuMainIfNeeded, 2000);
       }
-
-      hookAppResume();
-    } catch (e) {}
+    } catch (e) {
+      logWarn('init', e);
+    }
   }
 
   applyInitialMode();
@@ -1098,5 +1258,7 @@
         if (e.type === 'ready') init();
       });
     }
-  } catch (e) {}
+  } catch (e) {
+    logWarn('bootstrap', e);
+  }
 })();
