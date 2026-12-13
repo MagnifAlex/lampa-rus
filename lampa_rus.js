@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v24';
+  var PLUGIN_VER = 'v25';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -56,6 +56,24 @@
       logWarn('getStartMode', e);
     }
     return 'ask';
+  }
+
+  function getBestPosition() {
+    try {
+      var val = Lampa.Storage.get(PLUGIN_ID + '_best_position', 'default');
+      if (
+        val === 'default' ||
+        val === 'section_end' ||
+        val === 'section_start' ||
+        val === 'global_end' ||
+        val === 'global_start'
+      ) {
+        return val;
+      }
+    } catch (e) {
+      logWarn('getBestPosition', e);
+    }
+    return 'default';
   }
 
   function getBool(key, defaultVal) {
@@ -461,7 +479,25 @@
     return result;
   }
 
-  function applyBestAtBottom(order, map) {
+  function applyBestPosition(order, map, mode) {
+    if (mode === 'default') return order.slice();
+
+    if (mode === 'global_end' || mode === 'global_start') {
+      var allRegular = [];
+      var allBest = [];
+      for (var g = 0; g < order.length; g++) {
+        var gId = order[g];
+        if (map[gId] && map[gId].isBest) {
+          allBest.push(gId);
+        } else {
+          allRegular.push(gId);
+        }
+      }
+      return mode === 'global_start'
+        ? allBest.concat(allRegular)
+        : allRegular.concat(allBest);
+    }
+
     var result = order.slice();
     var blockIndices = {};
 
@@ -489,7 +525,10 @@
         }
       }
 
-      var combined = regular.concat(best);
+      var combined = mode === 'section_start'
+        ? best.concat(regular)
+        : regular.concat(best);
+
       for (var k = 0; k < indices.length; k++) {
         result[indices[k]] = combined[k];
       }
@@ -501,10 +540,7 @@
   function getEffectiveRowOrder() {
     var data = getAllRowsMap();
     var order = getSavedRowOrder();
-    if (getBool('best_at_bottom', false)) {
-      return applyBestAtBottom(order, data.map);
-    }
-    return order;
+    return applyBestPosition(order, data.map, getBestPosition());
   }
 
   function saveRowOrder(order) {
@@ -1159,7 +1195,7 @@
   function resetAllSettings() {
     try {
       Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
-      Lampa.Storage.set(PLUGIN_ID + '_best_at_bottom', false);
+      Lampa.Storage.set(PLUGIN_ID + '_best_position', 'default');
       currentMode = 'ru';
       var blocks = getBlocksConfig();
       var defaultOrder = [];
@@ -1223,13 +1259,20 @@
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: {
-          name: PLUGIN_ID + '_best_at_bottom',
-          type: 'trigger',
-          default: false
+          name: PLUGIN_ID + '_best_position',
+          type: 'select',
+          values: {
+            'default': 'По умолчанию (парами)',
+            'section_end': 'В конце разделов',
+            'section_start': 'В начале разделов',
+            'global_end': 'В самом конце',
+            'global_start': 'В самом начале'
+          },
+          default: 'default'
         },
         field: {
-          name: '«Лучшие» в конец категории',
-          description: 'Сначала обычные подборки, затем «Лучшие» внизу каждого блока'
+          name: 'Расположение «Лучших»',
+          description: 'Где показывать подборки «Лучшие…» относительно остальных'
         },
         onChange: function () {
           settingsDirty = true;
