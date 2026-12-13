@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v20';
+  var PLUGIN_VER = 'v21';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -374,6 +374,74 @@
     ];
   }
 
+  function getAllRowsMap() {
+    var blocks = getBlocksConfig();
+    var map = {};
+    var defaultOrder = [];
+
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      for (var j = 0; j < block.rows.length; j++) {
+        var row = block.rows[j];
+        map[row.id] = {
+          row: row,
+          blockId: block.id,
+          blockTitle: block.title
+        };
+        defaultOrder.push(row.id);
+      }
+    }
+
+    return { map: map, defaultOrder: defaultOrder };
+  }
+
+  function getSavedRowOrder() {
+    var data = getAllRowsMap();
+    var map = data.map;
+    var defaultOrder = data.defaultOrder;
+    var saved = null;
+
+    try {
+      saved = Lampa.Storage.get(PLUGIN_ID + '_row_order', null);
+      if (typeof saved === 'string') {
+        saved = JSON.parse(saved);
+      }
+    } catch (e) {
+      saved = null;
+    }
+
+    if (!Array.isArray(saved) || !saved.length) {
+      return defaultOrder.slice();
+    }
+
+    var result = [];
+    var seen = {};
+
+    for (var i = 0; i < saved.length; i++) {
+      var id = saved[i];
+      if (map[id] && !seen[id]) {
+        seen[id] = true;
+        result.push(id);
+      }
+    }
+
+    for (var j = 0; j < defaultOrder.length; j++) {
+      var defId = defaultOrder[j];
+      if (!seen[defId]) {
+        seen[defId] = true;
+        result.push(defId);
+      }
+    }
+
+    return result;
+  }
+
+  function saveRowOrder(order) {
+    try {
+      Lampa.Storage.set(PLUGIN_ID + '_row_order', order);
+    } catch (e) {}
+  }
+
   function filterCards(results) {
     if (!Array.isArray(results)) return [];
 
@@ -420,22 +488,22 @@
   }
 
   function buildRuParts() {
-    var blocks = getBlocksConfig();
+    var data = getAllRowsMap();
+    var map = data.map;
+    var order = getSavedRowOrder();
     var parts = [];
 
-    for (var i = 0; i < blocks.length; i++) {
-      var block = blocks[i];
-      if (!getBool('block_' + block.id, true)) continue;
+    for (var i = 0; i < order.length; i++) {
+      var entry = map[order[i]];
+      if (!entry) continue;
+      if (!getBool('block_' + entry.blockId, true)) continue;
+      if (!getBool('row_' + entry.row.id, true)) continue;
 
-      for (var j = 0; j < block.rows.length; j++) {
-        var row = block.rows[j];
-        if (!getBool('row_' + row.id, true)) continue;
-        parts.push(makeTmdbPart(row.title, row.endpoint));
-      }
+      parts.push(makeTmdbPart(entry.row.title, entry.row.endpoint));
     }
 
-    if (!parts.length && blocks.length && blocks[0].rows.length) {
-      var fallback = blocks[0].rows[0];
+    if (!parts.length && data.defaultOrder.length) {
+      var fallback = map[data.defaultOrder[0]].row;
       parts.push(makeTmdbPart(fallback.title, fallback.endpoint));
     }
 
@@ -668,19 +736,186 @@
     } catch (e) {}
   }
 
+  function backToSettings() {
+    try {
+      if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
+        Lampa.Controller.toggle('settings_component');
+      }
+    } catch (e) {}
+  }
+
+  function openBlockRowsSelect(block) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var items = [];
+      for (var i = 0; i < block.rows.length; i++) {
+        var row = block.rows[i];
+        var enabled = getBool('row_' + row.id, true);
+        items.push({
+          title: (enabled ? '✓ ' : '✗ ') + row.title,
+          subtitle: enabled ? 'Показывается на главной' : 'Скрыт',
+          rowId: row.id,
+          enabled: enabled
+        });
+      }
+
+      Lampa.Select.show({
+        title: 'Ряды: ' + block.title,
+        items: items,
+        onSelect: function (item) {
+          try {
+            Lampa.Storage.set(PLUGIN_ID + '_row_' + item.rowId, !item.enabled);
+          } catch (e) {}
+          openBlockRowsSelect(block);
+        },
+        onBack: function () {
+          backToSettings();
+        }
+      });
+    } catch (e) {
+      backToSettings();
+    }
+  }
+
+  function moveRowInOrder(rowId, action) {
+    var data = getAllRowsMap();
+    var map = data.map;
+    var fullOrder = getSavedRowOrder();
+
+    // Список только видимых (включённых) рядов в текущем порядке
+    var activeIds = [];
+    for (var i = 0; i < fullOrder.length; i++) {
+      var id = fullOrder[i];
+      var entry = map[id];
+      if (!entry) continue;
+      if (getBool('block_' + entry.blockId, true) && getBool('row_' + id, true)) {
+        activeIds.push(id);
+      }
+    }
+
+    var idx = activeIds.indexOf(rowId);
+    if (idx === -1) return;
+
+    var newIdx = idx;
+    if (action === 'top') newIdx = 0;
+    else if (action === 'up') newIdx = Math.max(0, idx - 1);
+    else if (action === 'down') newIdx = Math.min(activeIds.length - 1, idx + 1);
+    else if (action === 'bottom') newIdx = activeIds.length - 1;
+
+    if (newIdx === idx) return;
+
+    activeIds.splice(idx, 1);
+    activeIds.splice(newIdx, 0, rowId);
+
+    // Собираем обратно полный список: сначала новый порядок активных, затем скрытые
+    var hiddenIds = [];
+    for (var j = 0; j < fullOrder.length; j++) {
+      if (activeIds.indexOf(fullOrder[j]) === -1) {
+        hiddenIds.push(fullOrder[j]);
+      }
+    }
+
+    saveRowOrder(activeIds.concat(hiddenIds));
+  }
+
+  function openRowMoveActions(rowId, rowTitle, pos, total) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var actions = [
+        { title: 'На самый верх (1-е место)', action: 'top' },
+        { title: 'Поднять выше', action: 'up' },
+        { title: 'Опустить ниже', action: 'down' },
+        { title: 'В самый низ', action: 'bottom' }
+      ];
+
+      Lampa.Select.show({
+        title: pos + '/' + total + ' — ' + rowTitle,
+        items: actions,
+        onSelect: function (item) {
+          moveRowInOrder(rowId, item.action);
+          openRowOrderSelect();
+        },
+        onBack: function () {
+          openRowOrderSelect();
+        }
+      });
+    } catch (e) {
+      openRowOrderSelect();
+    }
+  }
+
+  function openRowOrderSelect() {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var data = getAllRowsMap();
+      var map = data.map;
+      var order = getSavedRowOrder();
+      var items = [];
+      var pos = 0;
+
+      for (var i = 0; i < order.length; i++) {
+        var id = order[i];
+        var entry = map[id];
+        if (!entry) continue;
+        if (!getBool('block_' + entry.blockId, true)) continue;
+        if (!getBool('row_' + id, true)) continue;
+
+        pos += 1;
+        items.push({
+          title: pos + '. ' + entry.row.title,
+          subtitle: entry.blockTitle,
+          rowId: id,
+          rowTitle: entry.row.title,
+          pos: pos
+        });
+      }
+
+      if (!items.length) {
+        if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+          Lampa.Noty.show('Нет включённых рядов для сортировки');
+        }
+        backToSettings();
+        return;
+      }
+
+      var total = items.length;
+
+      Lampa.Select.show({
+        title: 'Порядок рядов (выберите ряд)',
+        items: items,
+        onSelect: function (item) {
+          openRowMoveActions(item.rowId, item.rowTitle, item.pos, total);
+        },
+        onBack: function () {
+          backToSettings();
+        }
+      });
+    } catch (e) {
+      backToSettings();
+    }
+  }
+
   function resetAllSettings() {
     try {
       Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
       currentMode = 'ru';
       var blocks = getBlocksConfig();
+      var defaultOrder = [];
       for (var i = 0; i < blocks.length; i++) {
         Lampa.Storage.set(PLUGIN_ID + '_block_' + blocks[i].id, true);
         for (var j = 0; j < blocks[i].rows.length; j++) {
-          Lampa.Storage.set(PLUGIN_ID + '_row_' + blocks[i].rows[j].id, true);
+          var rowId = blocks[i].rows[j].id;
+          Lampa.Storage.set(PLUGIN_ID + '_row_' + rowId, true);
+          defaultOrder.push(rowId);
         }
       }
+      saveRowOrder(defaultOrder);
+
       if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
-        Lampa.Noty.show('Настройки «Наше кино» сброшены');
+        Lampa.Noty.show('Настройки и порядок рядов сброшены');
       }
       if (Lampa.Settings && typeof Lampa.Settings.update === 'function') {
         Lampa.Settings.update();
@@ -752,8 +987,6 @@
 
       for (var k = 0; k < blocks.length; k++) {
         (function (block) {
-          var subComponent = PLUGIN_ID + '_sub_' + block.id;
-
           Lampa.SettingsApi.addParam({
             component: PLUGIN_ID,
             param: {
@@ -762,33 +995,29 @@
             },
             field: {
               name: 'Ряды: ' + block.title,
-              description: 'Выбрать отдельные подборки (' + block.rows.length + ' шт.)'
+              description: 'Включить или скрыть отдельные подборки (' + block.rows.length + ' шт.)'
             },
             onChange: function () {
-              if (Lampa.Settings && typeof Lampa.Settings.create === 'function') {
-                Lampa.Settings.create(subComponent);
-              }
+              openBlockRowsSelect(block);
             }
           });
-
-          for (var r = 0; r < block.rows.length; r++) {
-            (function (row) {
-              Lampa.SettingsApi.addParam({
-                component: subComponent,
-                param: {
-                  name: PLUGIN_ID + '_row_' + row.id,
-                  type: 'trigger',
-                  default: true
-                },
-                field: {
-                  name: row.title,
-                  description: 'Показывать этот ряд на главной'
-                }
-              });
-            })(block.rows[r]);
-          }
         })(blocks[k]);
       }
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_row_order_btn',
+          type: 'button'
+        },
+        field: {
+          name: 'Порядок рядов',
+          description: 'Переместить любой ряд выше, ниже, на самый верх или в самый низ'
+        },
+        onChange: function () {
+          openRowOrderSelect();
+        }
+      });
 
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
@@ -826,7 +1055,7 @@
         },
         field: {
           name: 'Сбросить настройки по умолчанию',
-          description: 'Включить все категории и вернуть окно выбора при старте'
+          description: 'Включить все категории, сбросить порядок рядов и вернуть окно выбора'
         },
         onChange: function () {
           resetAllSettings();
