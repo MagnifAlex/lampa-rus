@@ -3,7 +3,6 @@
 
   var PLUGIN_ID = 'ru_only_main';
 
-  // ID жанров TMDB
   var GENRE_MELODRAMA = 10749;
   var GENRE_MYSTERY = 9648;
   var GENRE_CRIME = 80;
@@ -20,18 +19,26 @@
   }
 
   function getBool(key, defaultVal) {
-    var val = Lampa.Storage.get(PLUGIN_ID + '_' + key, defaultVal);
-    if (val === false || val === 'false') return false;
-    if (val === true || val === 'true') return true;
+    try {
+      var val = Lampa.Storage.get(PLUGIN_ID + '_' + key, defaultVal);
+      if (val === false || val === 'false') return false;
+      if (val === true || val === 'true') return true;
+    } catch (e) {}
     return defaultVal;
   }
 
   function getSettings() {
     var currentYear = new Date().getFullYear();
-    var period = Lampa.Storage.get(PLUGIN_ID + '_period', '2');
-    var sort = Lampa.Storage.get(PLUGIN_ID + '_sort', 'date');
-    var minRating = parseFloat(Lampa.Storage.get(PLUGIN_ID + '_min_rating', '0'));
-    if (isNaN(minRating)) minRating = 0;
+    var period = '2';
+    var sort = 'date';
+    var minRating = 0;
+
+    try {
+      period = Lampa.Storage.get(PLUGIN_ID + '_period', '2');
+      sort = Lampa.Storage.get(PLUGIN_ID + '_sort', 'date');
+      minRating = parseFloat(Lampa.Storage.get(PLUGIN_ID + '_min_rating', '0'));
+      if (isNaN(minRating)) minRating = 0;
+    } catch (e) {}
 
     var minYear = null;
     if (period === 'current') minYear = currentYear;
@@ -69,7 +76,12 @@
     if (!hideEmpty) return results;
 
     var strict = results.filter(function (item) {
-      return !!(item && item.poster_path && item.overview && item.overview.trim().length > 0);
+      return !!(
+        item &&
+        item.poster_path &&
+        typeof item.overview === 'string' &&
+        item.overview.trim().length > 0
+      );
     });
 
     if (strict.length >= 5) return strict;
@@ -83,21 +95,25 @@
 
   function makeTmdbPart(title, endpoint, hideEmpty) {
     return function (call) {
-      Lampa.Api.sources.tmdb.get(
-        endpoint,
-        { page: 1 },
-        function (json) {
-          json = json || {};
-          json.title = title;
-          json.url = endpoint;
-          json.source = 'tmdb';
-          json.results = filterCards(json.results, hideEmpty);
-          call(json);
-        },
-        function () {
-          call({ title: title, url: endpoint, source: 'tmdb', results: [] });
-        }
-      );
+      try {
+        Lampa.Api.sources.tmdb.get(
+          endpoint,
+          { page: 1 },
+          function (json) {
+            json = json || {};
+            json.title = title;
+            json.url = endpoint;
+            json.source = 'tmdb';
+            json.results = filterCards(json.results, hideEmpty);
+            call(json);
+          },
+          function () {
+            call({ title: title, url: endpoint, source: 'tmdb', results: [] });
+          }
+        );
+      } catch (e) {
+        call({ title: title, url: endpoint, source: 'tmdb', results: [] });
+      }
     };
   }
 
@@ -220,7 +236,6 @@
       ));
     }
 
-    // Защита на случай, если отключены все полки сразу
     if (!parts.length) {
       parts.push(makeTmdbPart(
         'Новые русские сериалы',
@@ -235,145 +250,207 @@
   }
 
   function patchMainScreen() {
-    if (!window.Lampa || !Lampa.Api || !Lampa.Api.sources || !Lampa.Api.sources.tmdb) return;
+    try {
+      if (!window.Lampa || !Lampa.Api || !Lampa.Api.sources || !Lampa.Api.sources.tmdb) return;
 
-    var tmdb = Lampa.Api.sources.tmdb;
-    if (tmdb._ruMainPatched) return;
-    tmdb._ruMainPatched = true;
+      var tmdb = Lampa.Api.sources.tmdb;
+      if (tmdb._ruMainPatched) return;
+      tmdb._ruMainPatched = true;
 
-    var originalMain = tmdb.main;
+      var originalMain = tmdb.main;
 
-    tmdb.main = function (params, oncomplite, onerror) {
-      var cfg = getSettings();
-      var forced = !!(params && params.ru_only_force);
+      tmdb.main = function (params, oncomplite, onerror) {
+        var cfg = getSettings();
+        var forced = !!(params && params.ru_only_force);
 
-      if (!cfg.hideDefaults && !forced && typeof originalMain === 'function') {
-        return originalMain.call(this, params, oncomplite, onerror);
-      }
+        if (!cfg.hideDefaults && !forced && typeof originalMain === 'function') {
+          return originalMain.call(this, params, oncomplite, onerror);
+        }
 
-      var parts = buildRuParts();
-      Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
-    };
+        var parts = buildRuParts();
+        Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
+      };
+    } catch (e) {}
   }
 
   function addLeftMenuButton() {
-    var cfg = getSettings();
-    if (!cfg.showMenuBtn) return;
-    if ($('.menu__item[data-action="' + PLUGIN_ID + '"]').length) return;
+    try {
+      var cfg = getSettings();
+      if (!cfg.showMenuBtn) return;
+      if (typeof window.$ !== 'function') return;
+      if ($('.menu__item[data-action="' + PLUGIN_ID + '"]').length) return;
 
-    var ico =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<rect x="2" y="4" width="20" height="16" rx="2"/>' +
-      '<polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/>' +
-      '</svg>';
+      var $menuList = $('.menu .menu__list').eq(0);
+      if (!$menuList.length) return;
 
-    var item = $(
-      '<li class="menu__item selector" data-action="' + PLUGIN_ID + '">' +
-        '<div class="menu__ico">' + ico + '</div>' +
-        '<div class="menu__text">Наше кино</div>' +
-      '</li>'
-    );
+      var ico =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="2" y="4" width="20" height="16" rx="2"/>' +
+        '<polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/>' +
+        '</svg>';
 
-    item.on('hover:enter', function () {
-      Lampa.Activity.push({
-        url: '',
-        title: 'Наше кино',
-        component: 'main',
-        source: 'tmdb',
-        ru_only_force: true,
-        page: 1
+      var item = $(
+        '<li class="menu__item selector" data-action="' + PLUGIN_ID + '">' +
+          '<div class="menu__ico">' + ico + '</div>' +
+          '<div class="menu__text">Наше кино</div>' +
+        '</li>'
+      );
+
+      item.on('hover:enter', function () {
+        Lampa.Activity.push({
+          url: '',
+          title: 'Наше кино',
+          component: 'main',
+          source: 'tmdb',
+          ru_only_force: true,
+          page: 1
+        });
       });
-    });
 
-    var $menuList =$('.menu .menu__list').eq(0);
-    if ($menuList.length) {$menuList.append(item);
-    }
+      $menuList.append(item);
+    } catch (e) {}
   }
 
   function addToggleParam(key, title, desc, defaultVal) {
-    Lampa.SettingsApi.addParam({
-      component: PLUGIN_ID,
-      param: {
-        name: PLUGIN_ID + '_' + key,
-        type: 'trigger',
-        default: defaultVal
-      },
-      field: {
-        name: title,
-        description: desc
-      }
-    });
+    try {
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_' + key,
+          type: 'trigger',
+          default: defaultVal
+        },
+        field: {
+          name: title,
+          description: desc
+        }
+      });
+    } catch (e) {}
   }
 
   function addSettingsSection() {
-    if (!window.Lampa || !Lampa.SettingsApi) return;
+    try {
+      if (!window.Lampa || !Lampa.SettingsApi) return;
 
-    var currentYear = new Date().getFullYear();
+      var currentYear = new Date().getFullYear();
 
-    Lampa.SettingsApi.addComponent({
-      component: PLUGIN_ID,
-      name: 'Наше кино (главная)',
-      icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v4H4zm0 4h16v4H4zm0 4h16v4H4z"/></svg>'
-    });
+      Lampa.SettingsApi.addComponent({
+        component: PLUGIN_ID,
+        name: 'Наше кино (главная)',
+        icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v4H4zm0 4h16v4H4zm0 4h16v4H4z"/></svg>'
+      });
 
-    addToggleParam(
-      'hide_defaults',
-      'Заменять главную страницу',
-      'Показывать на главной только русские подборки (нужен перезапуск)',
-      true
-    );
+      addToggleParam(
+        'hide_defaults',
+        'Заменять главную страницу',
+        'Показывать на главной только русские подборки (нужен перезапуск)',
+        true
+      );
 
-    addToggleParam(
-      'show_menu_btn',
-      'Кнопка «Наше кино» в меню',
-      'Быстрый переход к русским подборкам из левого меню (нужен перезапуск)',
-      true
-    );
+      addToggleParam(
+        'show_menu_btn',
+        'Кнопка «Наше кино» в меню',
+        'Быстрый переход к русским подборкам из левого меню (нужен перезапуск)',
+        true
+      );
 
-    Lampa.SettingsApi.addParam({
-      component: PLUGIN_ID,
-      param: {
-        name: PLUGIN_ID + '_period',
-        type: 'select',
-        values: {
-          'current': 'Только ' + currentYear + ' год',
-          '1': 'С ' + (currentYear - 1) + ' года',
-          '2': 'С ' + (currentYear - 2) + ' года',
-          '2020': 'С 2020 года',
-          '2010': 'С 2010 года',
-          'all': 'Все годы (без ограничений)'
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_period',
+          type: 'select',
+          values: {
+            'current': 'Только ' + currentYear + ' год',
+            '1': 'С ' + (currentYear - 1) + ' года',
+            '2': 'С ' + (currentYear - 2) + ' года',
+            '2020': 'С 2020 года',
+            '2010': 'С 2010 года',
+            'all': 'Все годы (без ограничений)'
+          },
+          default: '2'
         },
-        default: '2'
-      },
-      field: {
-        name: 'Период выхода',
-        description: 'Не влияет на полку «Советская классика» (нужен перезапуск)'
-      }
-    });
+        field: {
+          name: 'Период выхода',
+          description: 'Не влияет на полку «Советская классика» (нужен перезапуск)'
+        }
+      });
 
-    Lampa.SettingsApi.addParam({
-      component: PLUGIN_ID,
-      param: {
-        name: PLUGIN_ID + '_sort',
-        type: 'select',
-        values: {
-          'date': 'Сначала новые',
-          'popularity': 'Сначала популярные'
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_sort',
+          type: 'select',
+          values: {
+            'date': 'Сначала новые',
+            'popularity': 'Сначала популярные'
+          },
+          default: 'date'
         },
-        default: 'date'
-      },
-      field: {
-        name: 'Сортировка подборок',
-        description: 'Порядок карточек в рядах (нужен перезапуск)'
-      }
-    });
+        field: {
+          name: 'Сортировка подборок',
+          description: 'Порядок карточек в рядах (нужен перезапуск)'
+        }
+      });
 
-    Lampa.SettingsApi.addParam({
-      component: PLUGIN_ID,
-      param: {
-        name: PLUGIN_ID + '_min_rating',
-        type: 'select',
-        values: {
-          '0': 'Без фильтра',
-          '5.5': 'Не ниже 5.5',
-          '6.0': '
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_min_rating',
+          type: 'select',
+          values: {
+            '0': 'Без фильтра',
+            '5.5': 'Не ниже 5.5',
+            '6.0': 'Не ниже 6.0',
+            '6.5': 'Не ниже 6.5'
+          },
+          default: '0'
+        },
+        field: {
+          name: 'Минимальный рейтинг TMDB',
+          description: 'Отсекает проекты с низкими оценками (нужен перезапуск)'
+        }
+      });
+
+      addToggleParam(
+        'hide_empty',
+        'Скрывать без постера и описания',
+        'Убирает серые заглушки из полок на главной',
+        true
+      );
+
+      addToggleParam(
+        'detective_crime',
+        'Детективы + Криминал',
+        'Добавляет криминальные сериалы в полку детективов',
+        true
+      );
+
+      addToggleParam('row_series', 'Полка: Новые русские сериалы', 'Включить или скрыть ряд', true);
+      addToggleParam('row_movies', 'Полка: Новые русские фильмы', 'Включить или скрыть ряд', true);
+      addToggleParam('row_melodramas_movie', 'Полка: Русские мелодрамы', 'Фильмы-мелодрамы', true);
+      addToggleParam('row_melodramas_tv', 'Полка: Сериалы-мелодрамы', 'Мини-сериалы и сериалы-мелодрамы', true);
+      addToggleParam('row_detectives', 'Полка: Русские сериалы-детективы', 'Детективные сериалы', true);
+      addToggleParam('row_comedies', 'Полка: Русские комедии', 'Российские комедийные фильмы', true);
+      addToggleParam('row_soviet', 'Полка: Советская классика', 'Популярные фильмы СССР', true);
+      addToggleParam('row_history_war', 'Полка: Исторические и военные', 'Российские исторические и военные фильмы', false);
+      addToggleParam('row_family', 'Полка: Семейное кино', 'Российские семейные фильмы', false);
+    } catch (e) {}
+  }
+
+  function init() {
+    try {
+      addSettingsSection();
+      patchMainScreen();
+      setTimeout(addLeftMenuButton, 500);
+    } catch (e) {}
+  }
+
+  try {
+    if (window.appready) init();
+    else if (window.Lampa && Lampa.Listener) {
+      Lampa.Listener.follow('app', function (e) {
+        if (e.type === 'ready') init();
+      });
+    }
+  } catch (e) {}
+})();
