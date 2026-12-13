@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v33';
+  var PLUGIN_VER = 'v34';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -562,6 +562,11 @@
           stopTimer();
           return;
         }
+        if (typeof window.$ === 'function' && !$('.selectbox').length) {
+          closed = true;
+          stopTimer();
+          return;
+        }
         seconds -= 1;
         if (seconds <= 0) {
           closed = true;
@@ -677,6 +682,7 @@
 
       var origShow = Lampa.Select.show;
       var wrappedShow = function (params) {
+        var autoTimer = null;
         try {
           var ctrl = Lampa.Controller && typeof Lampa.Controller.enabled === 'function'
             ? Lampa.Controller.enabled()
@@ -728,11 +734,36 @@
                 }
               }
 
+              var baseTitle = params.title || getCardTitle(card);
+              var seconds = 5;
+              var closed = false;
+
+              function stopAutoTimer() {
+                if (autoTimer) {
+                  clearInterval(autoTimer);
+                  autoTimer = null;
+                }
+              }
+
+              function closeSelectOnly() {
+                try {
+                  if (Lampa.Select && typeof Lampa.Select.close === 'function') {
+                    Lampa.Select.close();
+                  }
+                } catch (e) {}
+              }
+
               var origOnSelect = params.onSelect;
+              var origOnBack = params.onBack;
+
               params = Object.assign({}, params, {
                 _ru_custom_select: true,
+                title: baseTitle + ' (торренты через ' + seconds + 'с)',
                 items: extraItems.concat(params.items),
                 onSelect: function (item) {
+                  closed = true;
+                  stopAutoTimer();
+
                   if (item && item._ru_grid_action) {
                     if (item._ru_grid_action === 'search_torrents') {
                       openTorrentSearchForCard(item._ru_card);
@@ -754,11 +785,44 @@
                   if (typeof origOnSelect === 'function') {
                     return origOnSelect.apply(this, arguments);
                   }
+                },
+                onBack: function () {
+                  closed = true;
+                  stopAutoTimer();
+                  if (typeof origOnBack === 'function') {
+                    return origOnBack.apply(this, arguments);
+                  }
                 }
               });
+
+              autoTimer = setInterval(function () {
+                if (closed) {
+                  stopAutoTimer();
+                  return;
+                }
+                if (typeof window.$ === 'function' && !$('.selectbox').length) {
+                  closed = true;
+                  stopAutoTimer();
+                  return;
+                }
+                seconds -= 1;
+                if (seconds <= 0) {
+                  closed = true;
+                  stopAutoTimer();
+                  closeSelectOnly();
+                  openTorrentSearchForCard(card);
+                } else {
+                  try {
+                    if (typeof window.$ === 'function') {
+                      $('.selectbox__title').text(baseTitle + ' (торренты через ' + seconds + 'с)');
+                    }
+                  } catch (e) {}
+                }
+              }, 1000);
             }
           }
         } catch (err) {
+          if (autoTimer) clearInterval(autoTimer);
           logWarn('selectGridContextMenu', err);
         }
         return origShow.call(this, params);
