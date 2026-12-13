@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v32';
+  var PLUGIN_VER = 'v33';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -14,6 +14,8 @@
   var lastAutoReloadAt = 0;
   var settingsDirty = false;
   var lastOpenedCard = null;
+  var lastTouchedCard = null;
+  var lastTouchedCardEl = null;
 
   var responseCache = {};
   var requestQueue = [];
@@ -350,7 +352,7 @@
   function openTorrentSearchForCard(card) {
     try {
       if (!card) return;
-      lastOpenedCard = card;
+      if (card.id) lastOpenedCard = card;
       var mainTitle = card.title || card.name || '';
       var origTitle = card.original_title || card.original_name || mainTitle;
       Lampa.Activity.push({
@@ -586,9 +588,54 @@
     }
   }
 
+  function extractCardFromElement(el) {
+    if (!el) return null;
+    try {
+      var data = el.card_data || (typeof window.$ === 'function' ? $(el).data('item') : null);
+      if (data && (data.title || data.name || data.original_title || data.original_name || data.id)) {
+        return data;
+      }
+      if (typeof window.$ === 'function') {
+        var titleText = $(el).find('.card__title').first().text().trim();
+        if (titleText) {
+          return { title: titleText, name: titleText };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function hookCardTouchTracking() {
+    try {
+      if (typeof window.$ !== 'function') return;
+      if (document._ruCardTouchTracked) return;
+      document._ruCardTouchTracked = true;
+
+      $(document).on('touchstart mousedown pointerdown hover:focus hover:long', '.card', function () {
+        lastTouchedCardEl = this;
+        var data = extractCardFromElement(this);
+        if (data) lastTouchedCard = data;
+      });
+    } catch (e) {
+      logWarn('hookCardTouchTracking', e);
+    }
+  }
+
+  function isCardContextMenu(params) {
+    if (!params || !Array.isArray(params.items)) return false;
+    for (var i = 0; i < params.items.length; i++) {
+      var it = params.items[i];
+      if (!it) continue;
+      if (it.where === 'book' || it.where === 'like' || it.where === 'wath' || it.where === 'history') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function findFocusedCard(active) {
     try {
-      if (typeof window.$ !== 'function') return null;
+      if (typeof window.$ !== 'function') return lastTouchedCard;
 
       if (active && active.component === 'category_full' && active.source === PLUGIN_ID) {
         var $render = active.activity && typeof active.activity.render === 'function'
@@ -596,19 +643,26 @@
           : null;
         if ($render && $render.length) {
           var $cards = $render.find('.card');
-          var $gridFocused = $render.find('.card.focus').first();
-          var idx = $gridFocused.length ? $cards.index($gridFocused) : -1;
+          var $target = $render.find('.card.focus').first();
+          if (!$target.length && lastTouchedCardEl) {
+            $target = $(lastTouchedCardEl);
+          }
+          var idx = $target.length ? $cards.index($target) : -1;
           var list = active.url === 'watching' ? getWatchingList() : getWatchedList();
           if (idx >= 0 && idx < list.length) return list[idx];
         }
       }
 
+      if (lastTouchedCard) return lastTouchedCard;
+
       var $focused = $('.card.focus').filter(':visible').first();
       if ($focused.length) {
-        var data = $focused.data('item') || ($focused[0] && $focused[0].card_data);
-        if (data && (data.title || data.name || data.original_title || data.original_name)) {
-          return data;
-        }
+        var data = extractCardFromElement($focused[0]);
+        if (data) return data;
+      }
+
+      if (lastTouchedCardEl) {
+        return extractCardFromElement(lastTouchedCardEl);
       }
     } catch (e) {
       logWarn('findFocusedCard', e);
@@ -629,16 +683,20 @@
             : null;
           var inSettings = ctrl && (ctrl.name === 'settings' || ctrl.name === 'settings_component');
 
+          var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+            ? Lampa.Activity.active()
+            : null;
+
+          var isOurGrid = !!(active && active.component === 'category_full' && active.source === PLUGIN_ID);
+          var isCardMenu = isCardContextMenu(params);
+
           if (
             !inSettings &&
             params &&
             Array.isArray(params.items) &&
-            !params._ru_custom_select
+            !params._ru_custom_select &&
+            (isCardMenu || isOurGrid)
           ) {
-            var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
-              ? Lampa.Activity.active()
-              : null;
-
             var card = findFocusedCard(active);
             if (card) {
               var extraItems = [
@@ -649,7 +707,7 @@
                 }
               ];
 
-              if (active && active.component === 'category_full' && active.source === PLUGIN_ID) {
+              if (isOurGrid) {
                 if (active.url === 'watching') {
                   extraItems.push({
                     title: 'Убрать из «Смотрю сейчас»',
@@ -1838,6 +1896,7 @@
       // 3. Отправка торрента в торрент-качалку (Android / клиент / magnet)
       patchTorrentDownloadHooks();
       patchActivityPushForWatching();
+      hookCardTouchTracking();
       patchSelectForGridContextMenu();
     } catch (e) {
       logWarn('hookPlaybackAndCardEvents', e);
