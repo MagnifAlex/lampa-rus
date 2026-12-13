@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v29';
+  var PLUGIN_VER = 'v30';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -250,7 +250,6 @@
     var clean = compactCard(card, torrent || existingTorrent);
     if (!clean) return;
 
-    // Если начали пересматривать — убираем из просмотренного
     removeFromWatched(clean);
 
     var list = existingList.filter(function (item) {
@@ -412,6 +411,97 @@
       });
     } catch (e) {
       logWarn('refreshCurrentGrid', e);
+    }
+  }
+
+  function refreshActiveWatchingView() {
+    try {
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+
+      if (active && active.component === 'category_full' && active.source === PLUGIN_ID) {
+        refreshCurrentGrid(active);
+      } else if (!active || active.component === 'main') {
+        settingsDirty = false;
+        reloadMain(currentMode === 'standard' ? 'standard' : 'ru');
+      }
+    } catch (e) {
+      logWarn('refreshActiveWatchingView', e);
+    }
+  }
+
+  function openWatchingCardMenu(card) {
+    try {
+      if (!window.Lampa || !Lampa.Select) {
+        if (!openSavedTorrent(card._ru_torrent, card)) {
+          openCardFullForced(card);
+        }
+        return;
+      }
+
+      var hasTorrent = !!card._ru_torrent;
+      var items = [];
+
+      if (hasTorrent) {
+        items.push({
+          title: 'Открыть торрент',
+          subtitle: card._ru_torrent.Title || 'Перейти к сохранённой раздаче',
+          action: 'torrent',
+          selected: true
+        });
+      }
+
+      items.push({
+        title: 'Отметить «Просмотрено»',
+        subtitle: 'Убрать из «Смотрю сейчас» и скрыть с главной',
+        action: 'watched',
+        selected: !hasTorrent
+      });
+
+      items.push({
+        title: 'Убрать из «Смотрю сейчас»',
+        subtitle: 'Просто убрать с полки',
+        action: 'remove'
+      });
+
+      items.push({
+        title: 'Открыть карточку фильма',
+        subtitle: 'Описание, сезоны и другие раздачи',
+        action: 'card'
+      });
+
+      Lampa.Select.show({
+        title: getCardTitle(card),
+        items: items,
+        _ru_custom_select: true,
+        onSelect: function (item) {
+          if (item.action === 'torrent') {
+            if (!openSavedTorrent(card._ru_torrent, card)) {
+              openCardFullForced(card);
+            }
+          } else if (item.action === 'watched') {
+            toggleWatched(card);
+            settingsDirty = true;
+            refreshActiveWatchingView();
+          } else if (item.action === 'remove') {
+            removeFromWatching(card);
+            settingsDirty = true;
+            if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+              Lampa.Noty.show('Убрано из «Смотрю сейчас»: ' + getCardTitle(card));
+            }
+            refreshActiveWatchingView();
+          } else if (item.action === 'card') {
+            openCardFullForced(card);
+          }
+        },
+        onBack: function () {
+          backToController('content');
+        }
+      });
+    } catch (e) {
+      logWarn('openWatchingCardMenu', e);
+      openCardFullForced(card);
     }
   }
 
@@ -1166,18 +1256,19 @@
 
   function applyDirtySettings() {
     if (!settingsDirty) return;
-    settingsDirty = false;
 
     try {
-      var sm = getStartMode();
-      var targetMode = sm === 'standard' ? 'standard' : 'ru';
-      currentMode = targetMode;
-
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
         ? Lampa.Activity.active()
         : null;
 
+      // Сбрасываем флаг и обновляем главную строго тогда, когда мы реально на главной
       if (!active || active.component === 'main') {
+        settingsDirty = false;
+        var sm = getStartMode();
+        var targetMode = sm === 'standard' ? 'standard' : 'ru';
+        currentMode = targetMode;
+
         setTimeout(function () {
           reloadMain(targetMode);
         }, 150);
@@ -1250,12 +1341,10 @@
             params.component === 'full' &&
             !params._ru_force_full &&
             params.card &&
-            params.card._ru_watching_row &&
-            params.card._ru_torrent
+            params.card._ru_watching_row
           ) {
-            if (openSavedTorrent(params.card._ru_torrent, params.card)) {
-              return;
-            }
+            openWatchingCardMenu(params.card);
+            return;
           }
         } catch (err) {
           logWarn('activityPushIntercept', err);
@@ -1636,7 +1725,7 @@
       if (window.Lampa && Lampa.Listener) {
         Lampa.Listener.follow('activity', function (e) {
           try {
-            if (e && e.type === 'start' && e.component === 'main') {
+            if (e && (e.type === 'start' || e.type === 'back') && e.component === 'main') {
               if (settingsDirty) {
                 applyDirtySettings();
               } else if (getStartMode() === 'ru' && lastRenderedMode !== 'ru') {
