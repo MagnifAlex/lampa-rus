@@ -4,11 +4,13 @@
   var PLUGIN_ID = 'ru_only_main';
 
   var GENRE_ANIMATION = 16;
+  var GENRE_DRAMA = 18;
   var GENRE_COMEDY = 35;
   var GENRE_CRIME = 80;
   var GENRE_MYSTERY = 9648;
   var GENRE_MELODRAMA = 10749;
   var GENRE_FAMILY = 10751;
+  var GENRE_SOAP = 10766;
 
   function formatToday() {
     var d = new Date();
@@ -67,6 +69,7 @@
     var today = formatToday();
     var recentFrom3Y = (currentYear - 3) + '-01-01';
     var tvJunk = '&without_genres=99,10763,10764,10767,' + GENRE_ANIMATION;
+    var tvMeloExclude = '&without_genres=99,10763,10764,10767,16,80,9648,35,10759,10765';
     var movieJunk = '&without_genres=99,' + GENRE_ANIMATION;
 
     return [
@@ -102,17 +105,17 @@
       makeTmdbPart(
         'Новые русские сериалы-мелодрамы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MELODRAMA +
-          '&first_air_date.lte=' + today + tvJunk +
+          '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
+          '&first_air_date.lte=' + today + tvMeloExclude +
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
         'Лучшие новые русские сериалы-мелодрамы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MELODRAMA +
+          '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
           '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=3'
+          '&first_air_date.lte=' + today + tvMeloExclude +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
         'Новые русские комедийные сериалы',
@@ -239,7 +242,7 @@
 
       tmdb.main = function (params, oncomplite, onerror) {
         var parts = buildRuParts();
-        Lampa.Api.partNext(parts, 6, oncomplite, onerror);
+        Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
     } catch (e) {}
   }
