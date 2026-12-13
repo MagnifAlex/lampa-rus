@@ -3,14 +3,19 @@
 
   var PLUGIN_ID = 'ru_only_main';
 
+  var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
   var GENRE_DRAMA = 18;
   var GENRE_COMEDY = 35;
+  var GENRE_HISTORY = 36;
   var GENRE_CRIME = 80;
+  var GENRE_SCIFI = 878;
   var GENRE_MYSTERY = 9648;
   var GENRE_MELODRAMA = 10749;
   var GENRE_FAMILY = 10751;
+  var GENRE_TV_SCIFI_FANTASY = 10765;
   var GENRE_SOAP = 10766;
+  var GENRE_TV_WAR_POLITICS = 10768;
 
   function formatToday() {
     var d = new Date();
@@ -75,27 +80,27 @@
     return [
       // Блок 1. Сериалы
       makeTmdbPart(
-        'Новые русские сериалы',
+        'Сериалы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&first_air_date.lte=' + today + tvJunk +
           '&sort_by=first_air_date.desc&vote_count.gte=3'
       ),
       makeTmdbPart(
-        'Лучшие новые русские сериалы',
+        'Лучшие сериалы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&first_air_date.gte=' + recentFrom3Y +
           '&first_air_date.lte=' + today + tvJunk +
           '&sort_by=vote_average.desc&vote_count.gte=10'
       ),
       makeTmdbPart(
-        'Русские сериалы-детективы',
+        'Сериалы-детективы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
           '&first_air_date.lte=' + today + tvJunk +
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Лучшие новые русские детективные сериалы',
+        'Лучшие сериалы-детективы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
           '&first_air_date.gte=' + recentFrom3Y +
@@ -103,14 +108,14 @@
           '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
-        'Новые русские сериалы-мелодрамы',
+        'Сериалы-мелодрамы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
           '&first_air_date.lte=' + today + tvMeloExclude +
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Лучшие новые русские сериалы-мелодрамы',
+        'Лучшие сериалы-мелодрамы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
           '&first_air_date.gte=' + recentFrom3Y +
@@ -118,14 +123,14 @@
           '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
-        'Новые русские комедийные сериалы',
+        'Сериалы-комедии',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_COMEDY +
           '&first_air_date.lte=' + today + tvJunk +
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Лучшие новые русские комедийные сериалы',
+        'Лучшие сериалы-комедии',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_COMEDY +
           '&first_air_date.gte=' + recentFrom3Y +
@@ -133,94 +138,194 @@
           '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
-        'Лучшие советские сериалы',
-        'discover/tv?with_origin_country=SU&with_original_language=ru' +
-          '&first_air_date.lte=1991-12-31' + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
+        'Исторические сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_TV_WAR_POLITICS +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=first_air_date.desc&vote_count.gte=1'
+      ),
+      makeTmdbPart(
+        'Лучшие исторические сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_TV_WAR_POLITICS +
+          '&first_air_date.gte=' + recentFrom3Y +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Фантастические сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=first_air_date.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Лучшие фантастические сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
+          '&first_air_date.gte=' + recentFrom3Y +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=3'
       ),
 
-      // Блок 2. Фильмы (без сериалов)
+      // Блок 2. Фильмы
       makeTmdbPart(
-        'Новые русские фильмы',
+        'Фильмы',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&primary_release_date.lte=' + today + movieJunk +
           '&sort_by=primary_release_date.desc&vote_count.gte=3'
       ),
       makeTmdbPart(
-        'Русские мелодрамы',
+        'Лучшие фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=10'
+      ),
+      makeTmdbPart(
+        'Детективы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=primary_release_date.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Лучшие детективы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
+        'Мелодрамы',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_MELODRAMA +
           '&primary_release_date.lte=' + today + movieJunk +
           '&sort_by=primary_release_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Русские комедии',
+        'Лучшие мелодрамы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MELODRAMA +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
+        'Комедии',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_COMEDY +
           '&primary_release_date.lte=' + today + movieJunk +
           '&sort_by=primary_release_date.desc&vote_count.gte=3'
       ),
       makeTmdbPart(
-        'Советская классика',
-        'discover/movie?with_origin_country=SU&with_original_language=ru' +
-          '&primary_release_date.lte=1991-12-31' + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=20'
+        'Лучшие комедии',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_COMEDY +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
+        'Исторические фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_HISTORY +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=primary_release_date.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Лучшие исторические фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_HISTORY +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
+        'Фантастические фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=primary_release_date.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Лучшие фантастические фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
 
       // Блок 3. Мультсериалы
       makeTmdbPart(
-        'Новые русские мультсериалы',
+        'Мультсериалы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&first_air_date.lte=' + today +
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Лучшие русские мультсериалы',
+        'Лучшие мультсериалы',
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&first_air_date.lte=' + today +
           '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
-      makeTmdbPart(
-        'Лучшие советские мультсериалы',
-        'discover/tv?with_origin_country=SU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&first_air_date.lte=1991-12-31' +
-          '&sort_by=vote_average.desc&vote_count.gte=3'
-      ),
 
-      // Блок 4. Мультфильмы (полнометражные)
+      // Блок 4. Мультфильмы
       makeTmdbPart(
-        'Новые русские мультфильмы',
+        'Мультфильмы',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&primary_release_date.lte=' + today +
           '&sort_by=primary_release_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
-        'Лучшие новые русские мультфильмы',
+        'Лучшие мультфильмы',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_ANIMATION +
           '&primary_release_date.gte=' + recentFrom3Y +
           '&primary_release_date.lte=' + today +
           '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
-      makeTmdbPart(
-        'Лучшие советские мультфильмы',
-        'discover/movie?with_origin_country=SU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&primary_release_date.lte=1991-12-31' +
-          '&sort_by=vote_average.desc&vote_count.gte=10'
-      ),
 
       // Блок 5. Детские фильмы
       makeTmdbPart(
-        'Русские детские фильмы',
+        'Детские фильмы',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_FAMILY +
           '&primary_release_date.lte=' + today + movieJunk +
           '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+
+      // Блок 6. Советское
+      makeTmdbPart(
+        'Советские сериалы',
+        'discover/tv?with_origin_country=SU&with_original_language=ru' +
+          '&first_air_date.lte=1991-12-31' + tvJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
+        'Советские фильмы',
+        'discover/movie?with_origin_country=SU&with_original_language=ru' +
+          '&primary_release_date.lte=1991-12-31' + movieJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=20'
+      ),
+      makeTmdbPart(
+        'Советские мультсериалы',
+        'discover/tv?with_origin_country=SU&with_original_language=ru' +
+          '&with_genres=' + GENRE_ANIMATION +
+          '&first_air_date.lte=1991-12-31' +
+          '&sort_by=vote_average.desc&vote_count.gte=3'
+      ),
+      makeTmdbPart(
+        'Советские мультфильмы',
+        'discover/movie?with_origin_country=SU&with_original_language=ru' +
+          '&with_genres=' + GENRE_ANIMATION +
+          '&primary_release_date.lte=1991-12-31' +
+          '&sort_by=vote_average.desc&vote_count.gte=10'
       ),
       makeTmdbPart(
         'Советские детские фильмы',
