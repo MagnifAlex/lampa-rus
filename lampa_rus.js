@@ -62,7 +62,10 @@
   }
 
   function buildRuParts() {
+    var currentYear = new Date().getFullYear();
     var today = formatToday();
+    var recentFrom2Y = (currentYear - 2) + '-01-01';
+    var recentFrom3Y = (currentYear - 3) + '-01-01';
     var tvJunk = '&without_genres=99,10763,10764,10767';
 
     return [
@@ -71,6 +74,13 @@
         'discover/tv?with_origin_country=RU&with_original_language=ru' +
           '&first_air_date.lte=' + today + tvJunk +
           '&sort_by=first_air_date.desc&vote_count.gte=3'
+      ),
+      makeTmdbPart(
+        'Лучшие новые русские сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&first_air_date.gte=' + recentFrom2Y +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=10'
       ),
       makeTmdbPart(
         'Новые русские фильмы',
@@ -100,6 +110,14 @@
           '&sort_by=first_air_date.desc&vote_count.gte=2'
       ),
       makeTmdbPart(
+        'Лучшие новые русские детективные сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+          '&first_air_date.gte=' + recentFrom3Y +
+          '&first_air_date.lte=' + today + tvJunk +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
+      ),
+      makeTmdbPart(
         'Русские комедии',
         'discover/movie?with_origin_country=RU&with_original_language=ru' +
           '&with_genres=' + GENRE_COMEDY +
@@ -112,6 +130,14 @@
           '&with_genres=' + GENRE_ANIMATION +
           '&primary_release_date.lte=' + today +
           '&sort_by=primary_release_date.desc&vote_count.gte=2'
+      ),
+      makeTmdbPart(
+        'Лучшие новые русские мультфильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_ANIMATION +
+          '&primary_release_date.gte=' + recentFrom3Y +
+          '&primary_release_date.lte=' + today +
+          '&sort_by=vote_average.desc&vote_count.gte=5'
       ),
       makeTmdbPart(
         'Лучшие советские мультфильмы',
