@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v18';
+  var PLUGIN_VER = 'v19';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -433,7 +433,6 @@
       }
     }
 
-    // Защита на случай, если отключены абсолютно все блоки/ряды
     if (!parts.length && blocks.length && blocks[0].rows.length) {
       var fallback = blocks[0].rows[0];
       parts.push(makeTmdbPart(fallback.title, fallback.endpoint));
@@ -673,7 +672,6 @@
         icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/></svg>'
       });
 
-      // Режим запуска
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: {
@@ -692,7 +690,6 @@
         }
       });
 
-      // Уровень 1: Главные блоки
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: { type: 'title' },
@@ -716,7 +713,6 @@
         })(blocks[i]);
       }
 
-      // Уровень 2: Подразделы по отдельным рядам
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: { type: 'title' },
@@ -763,7 +759,6 @@
         })(blocks[k]);
       }
 
-      // Сервисные кнопки
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: { type: 'title' },
@@ -820,9 +815,23 @@
       addSettingsSection();
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
-      if (getStartMode() === 'ask') {
+
+      var sm = getStartMode();
+      if (sm === 'ask') {
         setTimeout(showModeModal, 800);
+      } else if (sm === 'ru') {
+        setTimeout(function () {
+          try {
+            var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+              ? Lampa.Activity.active()
+              : null;
+            if (lastRenderedMode !== 'ru' && (!active || active.component === 'main')) {
+              reloadMain('ru');
+            }
+          } catch (e) {}
+        }, 500);
       }
+
       hookAppResume();
     } catch (e) {}
   }
