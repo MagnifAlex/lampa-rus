@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v35';
+  var PLUGIN_VER = 'v36';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -54,6 +54,37 @@
         console.warn('[lampa_rus ' + PLUGIN_VER + '] ' + ctx + ':', err);
       }
     } catch (e) {}
+  }
+
+  function injectStyles() {
+    try {
+      var styleId = PLUGIN_ID + '_styles';
+      if (document.getElementById(styleId)) return;
+      var style = document.createElement('style');
+      style.id = styleId;
+      style.textContent =
+        '.button--ru-watching.ru-is-active, .button--ru-watched.ru-is-active {' +
+          'background-color: rgba(70, 211, 105, 0.22) !important;' +
+          'box-shadow: inset 0 0 0 1.5px rgba(70, 211, 105, 0.75) !important;' +
+          'color: #46d369 !important;' +
+        '}' +
+        '.button--ru-watching.ru-is-active svg, .button--ru-watched.ru-is-active svg {' +
+          'color: #46d369 !important;' +
+          'stroke: #46d369 !important;' +
+        '}' +
+        '.button--ru-watching.ru-is-active.focus, .button--ru-watched.ru-is-active.focus {' +
+          'background-color: #ffffff !important;' +
+          'box-shadow: inset 0 0 0 2px #24a148 !important;' +
+          'color: #166534 !important;' +
+        '}' +
+        '.button--ru-watching.ru-is-active.focus svg, .button--ru-watched.ru-is-active.focus svg {' +
+          'color: #24a148 !important;' +
+          'stroke: #24a148 !important;' +
+        '}';
+      (document.head || document.documentElement).appendChild(style);
+    } catch (e) {
+      logWarn('injectStyles', e);
+    }
   }
 
   function formatToday() {
@@ -1192,7 +1223,7 @@
 
   function reloadMain(mode) {
     try {
-      requestQueue = []; // Сбрасываем устаревшую очередь запросов
+      requestQueue = [];
       currentMode = mode;
       patchMainScreen();
 
@@ -1391,8 +1422,7 @@
 
   function updateToggleBtn($btn, active, activeText, inactiveText) {
     $btn.find('span').text(active ? activeText : inactiveText);
-    $btn.css('opacity', active ? '1' : '0.85');
-    $btn.toggleClass('active', !!active);
+    $btn.toggleClass('ru-is-active', !!active);
   }
 
   function injectCardButtons(e) {
@@ -2121,6 +2151,7 @@
     initialized = true;
 
     try {
+      injectStyles();
       applyInitialMode();
       getWatchingList();
       getWatchedMap();
