@@ -2,8 +2,9 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v15';
+  var PLUGIN_VER = 'v16';
   var currentMode = 'ru'; // 'ru' или 'standard'
+  var lastRenderedMode = null;
   var isModalOpen = false;
   var lastModalAt = 0;
 
@@ -355,9 +356,11 @@
         var forced = !!(params && params.ru_only_force);
 
         if (currentMode === 'standard' && !forced && typeof originalMain === 'function') {
+          lastRenderedMode = 'standard';
           return originalMain.call(this, params, oncomplite, onerror);
         }
 
+        lastRenderedMode = 'ru';
         var parts = buildRuParts();
         Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
@@ -403,11 +406,12 @@
       }
 
       function applyMode(newMode) {
-        var changed = currentMode !== newMode;
+        var needReload = lastRenderedMode !== newMode;
         currentMode = newMode;
         closeSafe();
+        patchMainScreen();
 
-        if (changed) {
+        if (needReload) {
           var activityParams = {
             url: '',
             title: newMode === 'ru' ? 'Наше кино' : 'Главная',
@@ -511,6 +515,7 @@
 
       item.on('hover:enter', function () {
         currentMode = 'ru';
+        patchMainScreen();
         Lampa.Activity.push({
           url: '',
           title: 'Наше кино',
@@ -533,6 +538,9 @@
       hookAppResume();
     } catch (e) {}
   }
+
+  // Пытаемся перехватить главную сразу при загрузке скрипта
+  patchMainScreen();
 
   try {
     if (window.appready) init();
