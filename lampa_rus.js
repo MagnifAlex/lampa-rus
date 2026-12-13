@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v16';
+  var PLUGIN_VER = 'v17';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -353,9 +353,7 @@
       var originalMain = tmdb.main;
 
       tmdb.main = function (params, oncomplite, onerror) {
-        var forced = !!(params && params.ru_only_force);
-
-        if (currentMode === 'standard' && !forced && typeof originalMain === 'function') {
+        if (currentMode === 'standard' && typeof originalMain === 'function') {
           lastRenderedMode = 'standard';
           return originalMain.call(this, params, oncomplite, onerror);
         }
@@ -417,9 +415,10 @@
             title: newMode === 'ru' ? 'Наше кино' : 'Главная',
             component: 'main',
             source: 'tmdb',
-            page: 1
+            page: 1,
+            ru_mode: newMode,
+            ru_ts: Date.now()
           };
-          if (newMode === 'ru') activityParams.ru_only_force = true;
 
           if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
             Lampa.Activity.replace(activityParams);
@@ -521,8 +520,9 @@
           title: 'Наше кино',
           component: 'main',
           source: 'tmdb',
-          ru_only_force: true,
-          page: 1
+          page: 1,
+          ru_mode: 'ru',
+          ru_ts: Date.now()
         });
       });
 
@@ -539,7 +539,6 @@
     } catch (e) {}
   }
 
-  // Пытаемся перехватить главную сразу при загрузке скрипта
   patchMainScreen();
 
   try {
