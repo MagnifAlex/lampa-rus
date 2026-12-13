@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v17';
+  var PLUGIN_VER = 'v18';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -27,6 +27,350 @@
     var m = ('0' + (d.getMonth() + 1)).slice(-2);
     var day = ('0' + d.getDate()).slice(-2);
     return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  function getStartMode() {
+    try {
+      var val = Lampa.Storage.get(PLUGIN_ID + '_start_mode', 'ask');
+      if (val === 'ru' || val === 'standard' || val === 'ask') return val;
+    } catch (e) {}
+    return 'ask';
+  }
+
+  function getBool(key, defaultVal) {
+    try {
+      var val = Lampa.Storage.get(PLUGIN_ID + '_' + key, defaultVal);
+      if (val === false || val === 'false') return false;
+      if (val === true || val === 'true') return true;
+    } catch (e) {}
+    return defaultVal;
+  }
+
+  function getBlocksConfig() {
+    var currentYear = new Date().getFullYear();
+    var today = formatToday();
+    var recentFrom3Y = (currentYear - 3) + '-01-01';
+    var tvJunk = '&without_genres=99,10763,10764,10767,' + GENRE_ANIMATION;
+    var tvMeloExclude = '&without_genres=99,10763,10764,10767,16,80,9648,35,10759,10765';
+    var movieJunk = '&without_genres=99,' + GENRE_ANIMATION;
+
+    return [
+      {
+        id: 'series',
+        title: 'Сериалы',
+        rows: [
+          {
+            id: 'series_new',
+            title: 'Сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=first_air_date.desc&vote_count.gte=3'
+          },
+          {
+            id: 'series_best',
+            title: 'Лучшие сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=10'
+          },
+          {
+            id: 'series_detective',
+            title: 'Сериалы-детективы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=first_air_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'series_detective_best',
+            title: 'Лучшие сериалы-детективы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'series_melo',
+            title: 'Сериалы-мелодрамы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
+              '&first_air_date.lte=' + today + tvMeloExclude +
+              '&sort_by=first_air_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'series_melo_best',
+            title: 'Лучшие сериалы-мелодрамы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvMeloExclude +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'series_comedy',
+            title: 'Сериалы-комедии',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_COMEDY +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=first_air_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'series_comedy_best',
+            title: 'Лучшие сериалы-комедии',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_COMEDY +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'series_history',
+            title: 'Исторические сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_TV_WAR_POLITICS +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=first_air_date.desc&vote_count.gte=1'
+          },
+          {
+            id: 'series_history_best',
+            title: 'Лучшие исторические сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_TV_WAR_POLITICS +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=2'
+          },
+          {
+            id: 'series_scifi',
+            title: 'Фантастические сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=first_air_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'series_scifi_best',
+            title: 'Лучшие фантастические сериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
+              '&first_air_date.gte=' + recentFrom3Y +
+              '&first_air_date.lte=' + today + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=3'
+          }
+        ]
+      },
+      {
+        id: 'movies',
+        title: 'Фильмы',
+        rows: [
+          {
+            id: 'movies_new',
+            title: 'Фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=3'
+          },
+          {
+            id: 'movies_best',
+            title: 'Лучшие фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=10'
+          },
+          {
+            id: 'movies_detective',
+            title: 'Детективы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'movies_detective_best',
+            title: 'Лучшие детективы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'movies_melo',
+            title: 'Мелодрамы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MELODRAMA +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'movies_melo_best',
+            title: 'Лучшие мелодрамы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_MELODRAMA +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'movies_comedy',
+            title: 'Комедии',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_COMEDY +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=3'
+          },
+          {
+            id: 'movies_comedy_best',
+            title: 'Лучшие комедии',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_COMEDY +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'movies_history',
+            title: 'Исторические фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_HISTORY +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'movies_history_best',
+            title: 'Лучшие исторические фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_HISTORY +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'movies_scifi',
+            title: 'Фантастические фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'movies_scifi_best',
+            title: 'Лучшие фантастические фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          }
+        ]
+      },
+      {
+        id: 'cartoons_tv',
+        title: 'Мультсериалы',
+        rows: [
+          {
+            id: 'cartoons_tv_new',
+            title: 'Мультсериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&first_air_date.lte=' + today +
+              '&sort_by=first_air_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'cartoons_tv_best',
+            title: 'Лучшие мультсериалы',
+            endpoint: 'discover/tv?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&first_air_date.lte=' + today +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          }
+        ]
+      },
+      {
+        id: 'cartoons_movie',
+        title: 'Мультфильмы',
+        rows: [
+          {
+            id: 'cartoons_movie_new',
+            title: 'Мультфильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&primary_release_date.lte=' + today +
+              '&sort_by=primary_release_date.desc&vote_count.gte=2'
+          },
+          {
+            id: 'cartoons_movie_best',
+            title: 'Лучшие мультфильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&primary_release_date.gte=' + recentFrom3Y +
+              '&primary_release_date.lte=' + today +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          }
+        ]
+      },
+      {
+        id: 'kids',
+        title: 'Детские фильмы',
+        rows: [
+          {
+            id: 'kids_best',
+            title: 'Детские фильмы',
+            endpoint: 'discover/movie?with_origin_country=RU&with_original_language=ru' +
+              '&with_genres=' + GENRE_FAMILY +
+              '&primary_release_date.lte=' + today + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          }
+        ]
+      },
+      {
+        id: 'soviet',
+        title: 'Советское',
+        rows: [
+          {
+            id: 'soviet_series',
+            title: 'Советские сериалы',
+            endpoint: 'discover/tv?with_origin_country=SU&with_original_language=ru' +
+              '&first_air_date.lte=1991-12-31' + tvJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=5'
+          },
+          {
+            id: 'soviet_movies',
+            title: 'Советские фильмы',
+            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+              '&primary_release_date.lte=1991-12-31' + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=20'
+          },
+          {
+            id: 'soviet_cartoons_tv',
+            title: 'Советские мультсериалы',
+            endpoint: 'discover/tv?with_origin_country=SU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&first_air_date.lte=1991-12-31' +
+              '&sort_by=vote_average.desc&vote_count.gte=3'
+          },
+          {
+            id: 'soviet_cartoons_movie',
+            title: 'Советские мультфильмы',
+            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+              '&with_genres=' + GENRE_ANIMATION +
+              '&primary_release_date.lte=1991-12-31' +
+              '&sort_by=vote_average.desc&vote_count.gte=10'
+          },
+          {
+            id: 'soviet_kids',
+            title: 'Советские детские фильмы',
+            endpoint: 'discover/movie?with_origin_country=SU&with_original_language=ru' +
+              '&with_genres=' + GENRE_FAMILY +
+              '&primary_release_date.lte=1991-12-31' + movieJunk +
+              '&sort_by=vote_average.desc&vote_count.gte=10'
+          }
+        ]
+      }
+    ];
   }
 
   function filterCards(results) {
@@ -75,271 +419,50 @@
   }
 
   function buildRuParts() {
-    var currentYear = new Date().getFullYear();
-    var today = formatToday();
-    var recentFrom3Y = (currentYear - 3) + '-01-01';
-    var tvJunk = '&without_genres=99,10763,10764,10767,' + GENRE_ANIMATION;
-    var tvMeloExclude = '&without_genres=99,10763,10764,10767,16,80,9648,35,10759,10765';
-    var movieJunk = '&without_genres=99,' + GENRE_ANIMATION;
+    var blocks = getBlocksConfig();
+    var parts = [];
 
-    return [
-      // Блок 1. Сериалы
-      makeTmdbPart(
-        'Сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=first_air_date.desc&vote_count.gte=3'
-      ),
-      makeTmdbPart(
-        'Лучшие сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=10'
-      ),
-      makeTmdbPart(
-        'Сериалы-детективы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=first_air_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие сериалы-детективы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Сериалы-мелодрамы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
-          '&first_air_date.lte=' + today + tvMeloExclude +
-          '&sort_by=first_air_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие сериалы-мелодрамы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_DRAMA + '%7C' + GENRE_SOAP +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvMeloExclude +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Сериалы-комедии',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_COMEDY +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=first_air_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие сериалы-комедии',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_COMEDY +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Исторические сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_TV_WAR_POLITICS +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=first_air_date.desc&vote_count.gte=1'
-      ),
-      makeTmdbPart(
-        'Лучшие исторические сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_TV_WAR_POLITICS +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Фантастические сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=first_air_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие фантастические сериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_TV_SCIFI_FANTASY +
-          '&first_air_date.gte=' + recentFrom3Y +
-          '&first_air_date.lte=' + today + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=3'
-      ),
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      if (!getBool('block_' + block.id, true)) continue;
 
-      // Блок 2. Фильмы
-      makeTmdbPart(
-        'Фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=3'
-      ),
-      makeTmdbPart(
-        'Лучшие фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=10'
-      ),
-      makeTmdbPart(
-        'Детективы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие детективы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MYSTERY + '%7C' + GENRE_CRIME +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Мелодрамы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MELODRAMA +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие мелодрамы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_MELODRAMA +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Комедии',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_COMEDY +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=3'
-      ),
-      makeTmdbPart(
-        'Лучшие комедии',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_COMEDY +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Исторические фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_HISTORY +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие исторические фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_HISTORY +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Фантастические фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие фантастические фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_SCIFI + '%7C' + GENRE_FANTASY +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
+      for (var j = 0; j < block.rows.length; j++) {
+        var row = block.rows[j];
+        if (!getBool('row_' + row.id, true)) continue;
+        parts.push(makeTmdbPart(row.title, row.endpoint));
+      }
+    }
 
-      // Блок 3. Мультсериалы
-      makeTmdbPart(
-        'Мультсериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&first_air_date.lte=' + today +
-          '&sort_by=first_air_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие мультсериалы',
-        'discover/tv?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&first_air_date.lte=' + today +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
+    // Защита на случай, если отключены абсолютно все блоки/ряды
+    if (!parts.length && blocks.length && blocks[0].rows.length) {
+      var fallback = blocks[0].rows[0];
+      parts.push(makeTmdbPart(fallback.title, fallback.endpoint));
+    }
 
-      // Блок 4. Мультфильмы
-      makeTmdbPart(
-        'Мультфильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&primary_release_date.lte=' + today +
-          '&sort_by=primary_release_date.desc&vote_count.gte=2'
-      ),
-      makeTmdbPart(
-        'Лучшие мультфильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&primary_release_date.gte=' + recentFrom3Y +
-          '&primary_release_date.lte=' + today +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
+    return parts;
+  }
 
-      // Блок 5. Детские фильмы
-      makeTmdbPart(
-        'Детские фильмы',
-        'discover/movie?with_origin_country=RU&with_original_language=ru' +
-          '&with_genres=' + GENRE_FAMILY +
-          '&primary_release_date.lte=' + today + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
+  function reloadMain(mode) {
+    try {
+      currentMode = mode;
+      patchMainScreen();
 
-      // Блок 6. Советское
-      makeTmdbPart(
-        'Советские сериалы',
-        'discover/tv?with_origin_country=SU&with_original_language=ru' +
-          '&first_air_date.lte=1991-12-31' + tvJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=5'
-      ),
-      makeTmdbPart(
-        'Советские фильмы',
-        'discover/movie?with_origin_country=SU&with_original_language=ru' +
-          '&primary_release_date.lte=1991-12-31' + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=20'
-      ),
-      makeTmdbPart(
-        'Советские мультсериалы',
-        'discover/tv?with_origin_country=SU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&first_air_date.lte=1991-12-31' +
-          '&sort_by=vote_average.desc&vote_count.gte=3'
-      ),
-      makeTmdbPart(
-        'Советские мультфильмы',
-        'discover/movie?with_origin_country=SU&with_original_language=ru' +
-          '&with_genres=' + GENRE_ANIMATION +
-          '&primary_release_date.lte=1991-12-31' +
-          '&sort_by=vote_average.desc&vote_count.gte=10'
-      ),
-      makeTmdbPart(
-        'Советские детские фильмы',
-        'discover/movie?with_origin_country=SU&with_original_language=ru' +
-          '&with_genres=' + GENRE_FAMILY +
-          '&primary_release_date.lte=1991-12-31' + movieJunk +
-          '&sort_by=vote_average.desc&vote_count.gte=10'
-      )
-    ];
+      var activityParams = {
+        url: '',
+        title: mode === 'ru' ? 'Наше кино' : 'Главная',
+        component: 'main',
+        source: 'tmdb',
+        page: 1,
+        ru_mode: mode,
+        ru_ts: Date.now()
+      };
+
+      if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
+        Lampa.Activity.replace(activityParams);
+      } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
+        Lampa.Activity.push(activityParams);
+      }
+    } catch (e) {}
   }
 
   function patchMainScreen() {
@@ -367,6 +490,8 @@
 
   function showModeModal() {
     try {
+      if (getStartMode() !== 'ask') return;
+
       var now = Date.now();
       if (isModalOpen || now - lastModalAt < 1500) return;
       if (!window.Lampa || !Lampa.Modal || typeof window.$ !== 'function') return;
@@ -407,24 +532,9 @@
         var needReload = lastRenderedMode !== newMode;
         currentMode = newMode;
         closeSafe();
-        patchMainScreen();
 
         if (needReload) {
-          var activityParams = {
-            url: '',
-            title: newMode === 'ru' ? 'Наше кино' : 'Главная',
-            component: 'main',
-            source: 'tmdb',
-            page: 1,
-            ru_mode: newMode,
-            ru_ts: Date.now()
-          };
-
-          if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
-            Lampa.Activity.replace(activityParams);
-          } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
-            Lampa.Activity.push(activityParams);
-          }
+          reloadMain(newMode);
         }
       }
 
@@ -467,6 +577,8 @@
 
   function tryShowOnResume() {
     try {
+      if (getStartMode() !== 'ask') return;
+
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
         ? Lampa.Activity.active()
         : null;
@@ -530,15 +642,192 @@
     } catch (e) {}
   }
 
+  function resetAllSettings() {
+    try {
+      Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
+      var blocks = getBlocksConfig();
+      for (var i = 0; i < blocks.length; i++) {
+        Lampa.Storage.set(PLUGIN_ID + '_block_' + blocks[i].id, true);
+        for (var j = 0; j < blocks[i].rows.length; j++) {
+          Lampa.Storage.set(PLUGIN_ID + '_row_' + blocks[i].rows[j].id, true);
+        }
+      }
+      if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+        Lampa.Noty.show('Настройки «Наше кино» сброшены');
+      }
+      if (Lampa.Settings && typeof Lampa.Settings.update === 'function') {
+        Lampa.Settings.update();
+      }
+    } catch (e) {}
+  }
+
+  function addSettingsSection() {
+    try {
+      if (!window.Lampa || !Lampa.SettingsApi) return;
+
+      var blocks = getBlocksConfig();
+
+      Lampa.SettingsApi.addComponent({
+        component: PLUGIN_ID,
+        name: 'Наше кино',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/></svg>'
+      });
+
+      // Режим запуска
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_start_mode',
+          type: 'select',
+          values: {
+            'ask': 'Спрашивать при запуске (5 сек)',
+            'ru': 'Всегда «Русское»',
+            'standard': 'Всегда «Стандарт»'
+          },
+          default: 'ask'
+        },
+        field: {
+          name: 'Режим при запуске',
+          description: 'Как открывать главную страницу при старте (' + PLUGIN_VER + ')'
+        }
+      });
+
+      // Уровень 1: Главные блоки
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
+        field: { name: 'Главные категории' }
+      });
+
+      for (var i = 0; i < blocks.length; i++) {
+        (function (block) {
+          Lampa.SettingsApi.addParam({
+            component: PLUGIN_ID,
+            param: {
+              name: PLUGIN_ID + '_block_' + block.id,
+              type: 'trigger',
+              default: true
+            },
+            field: {
+              name: 'Блок: ' + block.title,
+              description: 'Включить или скрыть всю категорию целиком'
+            }
+          });
+        })(blocks[i]);
+      }
+
+      // Уровень 2: Подразделы по отдельным рядам
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
+        field: { name: 'Тонкая настройка рядов' }
+      });
+
+      for (var k = 0; k < blocks.length; k++) {
+        (function (block) {
+          var subComponent = PLUGIN_ID + '_sub_' + block.id;
+
+          Lampa.SettingsApi.addParam({
+            component: PLUGIN_ID,
+            param: {
+              name: PLUGIN_ID + '_open_' + block.id,
+              type: 'button'
+            },
+            field: {
+              name: 'Ряды: ' + block.title,
+              description: 'Выбрать отдельные подборки (' + block.rows.length + ' шт.)'
+            },
+            onChange: function () {
+              if (Lampa.Settings && typeof Lampa.Settings.create === 'function') {
+                Lampa.Settings.create(subComponent);
+              }
+            }
+          });
+
+          for (var r = 0; r < block.rows.length; r++) {
+            (function (row) {
+              Lampa.SettingsApi.addParam({
+                component: subComponent,
+                param: {
+                  name: PLUGIN_ID + '_row_' + row.id,
+                  type: 'trigger',
+                  default: true
+                },
+                field: {
+                  name: row.title,
+                  description: 'Показывать этот ряд на главной'
+                }
+              });
+            })(block.rows[r]);
+          }
+        })(blocks[k]);
+      }
+
+      // Сервисные кнопки
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
+        field: { name: 'Управление' }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_apply_now',
+          type: 'button'
+        },
+        field: {
+          name: 'Применить и обновить главную',
+          description: 'Перезагрузить главную страницу с новыми настройками'
+        },
+        onChange: function () {
+          var sm = getStartMode();
+          var targetMode = sm === 'standard' ? 'standard' : 'ru';
+          if (Lampa.Controller && typeof Lampa.Controller.back === 'function') {
+            Lampa.Controller.back();
+          }
+          setTimeout(function () {
+            reloadMain(targetMode);
+          }, 150);
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_reset_all',
+          type: 'button'
+        },
+        field: {
+          name: 'Сбросить настройки по умолчанию',
+          description: 'Включить все категории и вернуть окно выбора при старте'
+        },
+        onChange: function () {
+          resetAllSettings();
+        }
+      });
+    } catch (e) {}
+  }
+
+  function applyInitialMode() {
+    var sm = getStartMode();
+    currentMode = sm === 'standard' ? 'standard' : 'ru';
+  }
+
   function init() {
     try {
+      applyInitialMode();
+      addSettingsSection();
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
-      setTimeout(showModeModal, 800);
+      if (getStartMode() === 'ask') {
+        setTimeout(showModeModal, 800);
+      }
       hookAppResume();
     } catch (e) {}
   }
 
+  applyInitialMode();
   patchMainScreen();
 
   try {
