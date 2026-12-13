@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v30';
+  var PLUGIN_VER = 'v31';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -450,13 +450,19 @@
           action: 'torrent',
           selected: true
         });
+      } else {
+        items.push({
+          title: 'Открыть карточку фильма',
+          subtitle: 'Описание, сезоны и раздачи',
+          action: 'card',
+          selected: true
+        });
       }
 
       items.push({
         title: 'Отметить «Просмотрено»',
         subtitle: 'Убрать из «Смотрю сейчас» и скрыть с главной',
-        action: 'watched',
-        selected: !hasTorrent
+        action: 'watched'
       });
 
       items.push({
@@ -465,17 +471,43 @@
         action: 'remove'
       });
 
-      items.push({
-        title: 'Открыть карточку фильма',
-        subtitle: 'Описание, сезоны и другие раздачи',
-        action: 'card'
-      });
+      if (hasTorrent) {
+        items.push({
+          title: 'Открыть карточку фильма',
+          subtitle: 'Описание, сезоны и другие раздачи',
+          action: 'card'
+        });
+      }
+
+      var seconds = 5;
+      var closed = false;
+      var timer = null;
+      var baseTitle = getCardTitle(card);
+      var autoLabel = hasTorrent ? 'торрент' : 'карточка';
+
+      function stopTimer() {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      }
+
+      function closeMenuOnly() {
+        try {
+          if (Lampa.Select && typeof Lampa.Select.close === 'function') {
+            Lampa.Select.close();
+          }
+        } catch (e) {}
+      }
 
       Lampa.Select.show({
-        title: getCardTitle(card),
+        title: baseTitle + ' (' + autoLabel + ' через ' + seconds + 'с)',
         items: items,
         _ru_custom_select: true,
         onSelect: function (item) {
+          closed = true;
+          stopTimer();
+
           if (item.action === 'torrent') {
             if (!openSavedTorrent(card._ru_torrent, card)) {
               openCardFullForced(card);
@@ -488,7 +520,7 @@
             removeFromWatching(card);
             settingsDirty = true;
             if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
-              Lampa.Noty.show('Убрано из «Смотрю сейчас»: ' + getCardTitle(card));
+              Lampa.Noty.show('Убрано из «Смотрю сейчас»: ' + baseTitle);
             }
             refreshActiveWatchingView();
           } else if (item.action === 'card') {
@@ -496,9 +528,37 @@
           }
         },
         onBack: function () {
+          closed = true;
+          stopTimer();
           backToController('content');
         }
       });
+
+      timer = setInterval(function () {
+        if (closed) {
+          stopTimer();
+          return;
+        }
+        seconds -= 1;
+        if (seconds <= 0) {
+          closed = true;
+          stopTimer();
+          closeMenuOnly();
+          if (hasTorrent) {
+            if (!openSavedTorrent(card._ru_torrent, card)) {
+              openCardFullForced(card);
+            }
+          } else {
+            openCardFullForced(card);
+          }
+        } else {
+          try {
+            if (typeof window.$ === 'function') {
+              $('.selectbox__title').text(baseTitle + ' (' + autoLabel + ' через ' + seconds + 'с)');
+            }
+          } catch (e) {}
+        }
+      }, 1000);
     } catch (e) {
       logWarn('openWatchingCardMenu', e);
       openCardFullForced(card);
@@ -1468,7 +1528,7 @@
     }
   }
 
-  // --- Кнопки «Смотрю» (глазик) и «Просмотрено» в карточке фильма ---
+  // --- Кнопки «Смотрю», «Просмотрено» и «Список просмотренного» в карточке фильма ---
 
   function updateWatchingButtonUI($btn, watching) {
     $btn.find('span').text(watching ? 'Смотрю ✓' : 'Смотрю');
@@ -1514,6 +1574,16 @@
         '<polyline points="20 6 9 17 4 12"></polyline>' +
         '</svg>';
 
+      var listIcon =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<line x1="8" y1="6" x2="21" y2="6"></line>' +
+        '<line x1="8" y1="12" x2="21" y2="12"></line>' +
+        '<line x1="8" y1="18" x2="21" y2="18"></line>' +
+        '<line x1="3" y1="6" x2="3.01" y2="6"></line>' +
+        '<line x1="3" y1="12" x2="3.01" y2="12"></line>' +
+        '<line x1="3" y1="18" x2="3.01" y2="18"></line>' +
+        '</svg>';
+
       var $btnWatching = $(
         '<div class="full-start__button selector button--ru-watching">' +
           eyeIcon +
@@ -1525,6 +1595,13 @@
         '<div class="full-start__button selector button--ru-watched">' +
           checkIcon +
           '<span></span>' +
+        '</div>'
+      );
+
+      var $btnWatchedList = $(
+        '<div class="full-start__button selector button--ru-watched-list">' +
+          listIcon +
+          '<span>Список просмотренного</span>' +
         '</div>'
       );
 
@@ -1545,6 +1622,10 @@
         settingsDirty = true;
       });
 
+      $btnWatchedList.on('hover:enter', function () {
+        openFullScreenList('watched', 'Просмотрено');
+      });
+
       var $book = $buttons.find('.button--book').first();
       if ($book.length) {
         $book.after($btnWatching);
@@ -1553,6 +1634,8 @@
         $buttons.append($btnWatching);
         $buttons.append($btnWatched);
       }
+
+      $buttons.append($btnWatchedList);
     } catch (err) {
       logWarn('injectCardButtons', err);
     }
