@@ -2,8 +2,15 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var GENRE_MELODRAMA = 10749; // Мелодрама (Romance) в TMDB
-  var GENRE_MYSTERY = 9648;    // Детектив (Mystery) в TMDB
+  var GENRE_MELODRAMA = 10749; // Мелодрама (Romance)
+  var GENRE_MYSTERY = 9648;    // Детектив (Mystery)
+
+  function formatToday() {
+    var d = new Date();
+    var m = ('0' + (d.getMonth() + 1)).slice(-2);
+    var day = ('0' + d.getDate()).slice(-2);
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
 
   function getSettings() {
     var yearsBack = parseInt(Lampa.Storage.get(PLUGIN_ID + '_years', '2'), 10);
@@ -14,133 +21,93 @@
 
     return {
       minYear: minYear,
-      hideDefaults: hideDefaults !== false
+      hideDefaults: hideDefaults !== false && hideDefaults !== 'false'
     };
   }
 
-  function allowedTitlesSet() {
-    return {
-      'Новые русские сериалы': true,
-      'Новые русские фильмы': true,
-      'Русские мелодрамы': true,
-      'Русские сериалы-детективы': true
+  function makeTmdbPart(title, endpoint) {
+    return function (call) {
+      Lampa.Api.sources.tmdb.get(
+        endpoint,
+        {},
+        function (json) {
+          json = json || {};
+          json.title = title;
+          if (!Array.isArray(json.results)) json.results = [];
+          call(json);
+        },
+        function () {
+          call({ title: title, results: [] });
+        }
+      );
     };
   }
 
-  function filterDefaultRows() {
+  function buildRuParts() {
     var cfg = getSettings();
-    if (!cfg.hideDefaults) return;
-
-    var allowed = allowedTitlesSet();
-
-    // 1. Чистим реестр Lampa.ContentRows, если он доступен как массив
-    if (Lampa.ContentRows && Array.isArray(Lampa.ContentRows.rows)) {
-      Lampa.ContentRows.rows = Lampa.ContentRows.rows.filter(function (row) {
-        return !!(row && allowed[row.title]);
-      });
-    }
-
-    // 2. Удаляем уже отрисованные на главной стандартные ряды (.items-line)
-    $('.items-line').each(function () {
-      var $line = $(this);
-      var titleText = ($line.find('.items-line__title').text() || '').trim();
-      if (titleText && !allowed[titleText]) {
-        $line.remove();
-      }
-    });
-  }
-
-  function fetchTmdb(endpoint, params, done) {
-    Lampa.Api.sources.tmdb.get(
-      endpoint,
-      params,
-      function (data) {
-        done(data || { results: [] });
-      },
-      function () {
-        done({ results: [] });
-      }
-    );
-  }
-
-  function registerRuMainRows() {
-    if (!window.Lampa || !Lampa.ContentRows || !Lampa.Api) return;
-
-    var cfg = getSettings();
+    var today = formatToday();
     var dateFrom = cfg.minYear + '-01-01';
-    var seriesAndDetectiveFrom = (cfg.minYear - 1) + '-01-01';
+    var detectiveFrom = (cfg.minYear - 1) + '-01-01';
     var meloFrom = (cfg.minYear - 2) + '-01-01';
 
-    filterDefaultRows();
+    return [
+      makeTmdbPart(
+        'Новые русские сериалы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&first_air_date.gte=' + dateFrom +
+          '&first_air_date.lte=' + today +
+          '&without_genres=99,10763,10764,10767' +
+          '&sort_by=first_air_date.desc&vote_count.gte=3&page=1'
+      ),
+      makeTmdbPart(
+        'Новые русские фильмы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&primary_release_date.gte=' + dateFrom +
+          '&primary_release_date.lte=' + today +
+          '&without_genres=99' +
+          '&sort_by=primary_release_date.desc&vote_count.gte=3&page=1'
+      ),
+      makeTmdbPart(
+        'Русские мелодрамы',
+        'discover/movie?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MELODRAMA +
+          '&primary_release_date.gte=' + meloFrom +
+          '&primary_release_date.lte=' + today +
+          '&sort_by=primary_release_date.desc&vote_count.gte=2&page=1'
+      ),
+      makeTmdbPart(
+        'Русские сериалы-детективы',
+        'discover/tv?with_origin_country=RU&with_original_language=ru' +
+          '&with_genres=' + GENRE_MYSTERY +
+          '&first_air_date.gte=' + detectiveFrom +
+          '&first_air_date.lte=' + today +
+          '&without_genres=99,10763,10764,10767' +
+          '&sort_by=first_air_date.desc&vote_count.gte=2&page=1'
+      )
+    ];
+  }
 
-    Lampa.ContentRows.add({
-      name: PLUGIN_ID + '_series',
-      title: 'Новые русские сериалы',
-      index: 0,
-      screen: ['main'],
-      call: function (params) {
-        return function (call) {
-          var url =
-            'discover/tv?with_origin_country=RU&with_original_language=ru' +
-            '&first_air_date.gte=' + dateFrom +
-            '&without_genres=99,10763,10764,10767' +
-            '&sort_by=first_air_date.desc&vote_count.gte=3&page=1';
-          fetchTmdb(url, params, call);
-        };
-      }
-    });
+  function patchMainScreen() {
+    if (!window.Lampa || !Lampa.Api || !Lampa.Api.sources || !Lampa.Api.sources.tmdb) return;
 
-    Lampa.ContentRows.add({
-      name: PLUGIN_ID + '_movies',
-      title: 'Новые русские фильмы',
-      index: 1,
-      screen: ['main'],
-      call: function (params) {
-        return function (call) {
-          var url =
-            'discover/movie?with_origin_country=RU&with_original_language=ru' +
-            '&primary_release_date.gte=' + dateFrom +
-            '&without_genres=99' +
-            '&sort_by=primary_release_date.desc&vote_count.gte=3&page=1';
-          fetchTmdb(url, params, call);
-        };
-      }
-    });
+    var tmdb = Lampa.Api.sources.tmdb;
+    if (tmdb._ruMainPatched) return;
+    tmdb._ruMainPatched = true;
 
-    Lampa.ContentRows.add({
-      name: PLUGIN_ID + '_melodramas',
-      title: 'Русские мелодрамы',
-      index: 2,
-      screen: ['main'],
-      call: function (params) {
-        return function (call) {
-          var url =
-            'discover/movie?with_origin_country=RU&with_original_language=ru' +
-            '&with_genres=' + GENRE_MELODRAMA +
-            '&primary_release_date.gte=' + meloFrom +
-            '&sort_by=primary_release_date.desc&vote_count.gte=2&page=1';
-          fetchTmdb(url, params, call);
-        };
-      }
-    });
+    var originalMain = tmdb.main;
 
-    Lampa.ContentRows.add({
-      name: PLUGIN_ID + '_detectives',
-      title: 'Русские сериалы-детективы',
-      index: 3,
-      screen: ['main'],
-      call: function (params) {
-        return function (call) {
-          var url =
-            'discover/tv?with_origin_country=RU&with_original_language=ru' +
-            '&with_genres=' + GENRE_MYSTERY +
-            '&first_air_date.gte=' + seriesAndDetectiveFrom +
-            '&without_genres=99,10763,10764,10767' +
-            '&sort_by=first_air_date.desc&vote_count.gte=2&page=1';
-          fetchTmdb(url, params, call);
-        };
+    tmdb.main = function (params, oncomplite, onerror) {
+      var cfg = getSettings();
+
+      // Если скрытие выключено — отдаём стандартную главную
+      if (!cfg.hideDefaults && typeof originalMain === 'function') {
+        return originalMain.call(this, params, oncomplite, onerror);
       }
-    });
+
+      var parts = buildRuParts();
+
+      Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
+    };
   }
 
   function addSettingsSection() {
@@ -148,7 +115,8 @@
 
     Lampa.SettingsApi.addComponent({
       component: PLUGIN_ID,
-      name: 'Только русское на главной'
+      name: 'Только русское на главной',
+      icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v4H4zm0 4h16v4H4zm0 4h16v4H4z"/></svg>'
     });
 
     Lampa.SettingsApi.addParam({
@@ -159,8 +127,8 @@
         default: true
       },
       field: {
-        name: 'Скрывать стандартные ряды',
-        description: 'Убирает с главной страницы зарубежные и общие подборки'
+        name: 'Только русские подборки',
+        description: 'Заменяет стандартную главную страницу на 4 русских ряда (нужен перезапуск)'
       }
     });
 
@@ -179,26 +147,14 @@
       },
       field: {
         name: 'Глубина новинок',
-        description: 'Насколько далеко назад искать свежие релизы'
-      }
-    });
-  }
-
-  function hookActivityRender() {
-    if (!window.Lampa || !Lampa.Listener) return;
-
-    Lampa.Listener.follow('activity', function (e) {
-      if (e.type === 'start' || e.type === 'render') {
-        setTimeout(filterDefaultRows, 150);
-        setTimeout(filterDefaultRows, 600);
+        description: 'Насколько далеко назад искать релизы (нужен перезапуск)'
       }
     });
   }
 
   function init() {
     addSettingsSection();
-    registerRuMainRows();
-    hookActivityRender();
+    patchMainScreen();
   }
 
   if (window.appready) init();
