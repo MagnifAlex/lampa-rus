@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v31';
+  var PLUGIN_VER = 'v32';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -347,6 +347,27 @@
     }
   }
 
+  function openTorrentSearchForCard(card) {
+    try {
+      if (!card) return;
+      lastOpenedCard = card;
+      var mainTitle = card.title || card.name || '';
+      var origTitle = card.original_title || card.original_name || mainTitle;
+      Lampa.Activity.push({
+        url: '',
+        title: 'Торренты',
+        component: 'torrents',
+        search: mainTitle,
+        search_one: mainTitle,
+        search_two: origTitle,
+        movie: card,
+        page: 1
+      });
+    } catch (e) {
+      logWarn('openTorrentSearchForCard', e);
+    }
+  }
+
   // --- Полноэкранный источник для списков «Смотрю сейчас» и «Просмотрено» ---
 
   function registerCustomApiSource() {
@@ -565,6 +586,36 @@
     }
   }
 
+  function findFocusedCard(active) {
+    try {
+      if (typeof window.$ !== 'function') return null;
+
+      if (active && active.component === 'category_full' && active.source === PLUGIN_ID) {
+        var $render = active.activity && typeof active.activity.render === 'function'
+          ? active.activity.render()
+          : null;
+        if ($render && $render.length) {
+          var $cards = $render.find('.card');
+          var $gridFocused = $render.find('.card.focus').first();
+          var idx = $gridFocused.length ? $cards.index($gridFocused) : -1;
+          var list = active.url === 'watching' ? getWatchingList() : getWatchedList();
+          if (idx >= 0 && idx < list.length) return list[idx];
+        }
+      }
+
+      var $focused = $('.card.focus').filter(':visible').first();
+      if ($focused.length) {
+        var data = $focused.data('item') || ($focused[0] && $focused[0].card_data);
+        if (data && (data.title || data.name || data.original_title || data.original_name)) {
+          return data;
+        }
+      }
+    } catch (e) {
+      logWarn('findFocusedCard', e);
+    }
+    return null;
+  }
+
   function patchSelectForGridContextMenu() {
     try {
       if (!window.Lampa || !Lampa.Select || typeof Lampa.Select.show !== 'function') return;
@@ -573,31 +624,32 @@
       var origShow = Lampa.Select.show;
       var wrappedShow = function (params) {
         try {
-          var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
-            ? Lampa.Activity.active()
+          var ctrl = Lampa.Controller && typeof Lampa.Controller.enabled === 'function'
+            ? Lampa.Controller.enabled()
             : null;
+          var inSettings = ctrl && (ctrl.name === 'settings' || ctrl.name === 'settings_component');
 
           if (
-            active &&
-            active.component === 'category_full' &&
-            active.source === PLUGIN_ID &&
+            !inSettings &&
             params &&
             Array.isArray(params.items) &&
             !params._ru_custom_select
           ) {
-            var $render = active.activity && typeof active.activity.render === 'function'
-              ? active.activity.render()
+            var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+              ? Lampa.Activity.active()
               : null;
 
-            if ($render && $render.length) {
-              var $cards = $render.find('.card');
-              var $focused = $render.find('.card.focus').first();
-              var idx = $focused.length ? $cards.index($focused) : -1;
-              var list = active.url === 'watching' ? getWatchingList() : getWatchedList();
-              var card = (idx >= 0 && idx < list.length) ? list[idx] : null;
+            var card = findFocusedCard(active);
+            if (card) {
+              var extraItems = [
+                {
+                  title: 'Искать торренты',
+                  _ru_grid_action: 'search_torrents',
+                  _ru_card: card
+                }
+              ];
 
-              if (card) {
-                var extraItems = [];
+              if (active && active.component === 'category_full' && active.source === PLUGIN_ID) {
                 if (active.url === 'watching') {
                   extraItems.push({
                     title: 'Убрать из «Смотрю сейчас»',
@@ -616,36 +668,36 @@
                     _ru_card: card
                   });
                 }
-
-                if (extraItems.length) {
-                  var origOnSelect = params.onSelect;
-                  params = Object.assign({}, params, {
-                    _ru_custom_select: true,
-                    items: extraItems.concat(params.items),
-                    onSelect: function (item) {
-                      if (item && item._ru_grid_action) {
-                        if (item._ru_grid_action === 'remove_watching') {
-                          removeFromWatching(item._ru_card);
-                          settingsDirty = true;
-                          if (Lampa.Noty) Lampa.Noty.show('Убрано из «Смотрю сейчас»');
-                          refreshCurrentGrid(active);
-                        } else if (item._ru_grid_action === 'remove_watched') {
-                          removeFromWatched(item._ru_card);
-                          settingsDirty = true;
-                          if (Lampa.Noty) Lampa.Noty.show('Убрано из «Просмотрено»');
-                          refreshCurrentGrid(active);
-                        } else if (item._ru_grid_action === 'open_card') {
-                          openCardFullForced(item._ru_card);
-                        }
-                        return;
-                      }
-                      if (typeof origOnSelect === 'function') {
-                        return origOnSelect.apply(this, arguments);
-                      }
-                    }
-                  });
-                }
               }
+
+              var origOnSelect = params.onSelect;
+              params = Object.assign({}, params, {
+                _ru_custom_select: true,
+                items: extraItems.concat(params.items),
+                onSelect: function (item) {
+                  if (item && item._ru_grid_action) {
+                    if (item._ru_grid_action === 'search_torrents') {
+                      openTorrentSearchForCard(item._ru_card);
+                    } else if (item._ru_grid_action === 'remove_watching') {
+                      removeFromWatching(item._ru_card);
+                      settingsDirty = true;
+                      if (Lampa.Noty) Lampa.Noty.show('Убрано из «Смотрю сейчас»');
+                      refreshCurrentGrid(active);
+                    } else if (item._ru_grid_action === 'remove_watched') {
+                      removeFromWatched(item._ru_card);
+                      settingsDirty = true;
+                      if (Lampa.Noty) Lampa.Noty.show('Убрано из «Просмотрено»');
+                      refreshCurrentGrid(active);
+                    } else if (item._ru_grid_action === 'open_card') {
+                      openCardFullForced(item._ru_card);
+                    }
+                    return;
+                  }
+                  if (typeof origOnSelect === 'function') {
+                    return origOnSelect.apply(this, arguments);
+                  }
+                }
+              });
             }
           }
         } catch (err) {
@@ -1322,7 +1374,6 @@
         ? Lampa.Activity.active()
         : null;
 
-      // Сбрасываем флаг и обновляем главную строго тогда, когда мы реально на главной
       if (!active || active.component === 'main') {
         settingsDirty = false;
         var sm = getStartMode();
