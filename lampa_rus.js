@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v27';
+  var PLUGIN_VER = 'v28';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -104,10 +104,34 @@
     return card.title || card.name || card.original_title || card.original_name || ('ID ' + card.id);
   }
 
-  function compactCard(card) {
+  function compactTorrent(el) {
+    if (!el) return null;
+    if (typeof el === 'string') {
+      return { Link: el, MagnetUri: el.indexOf('magnet:') === 0 ? el : '' };
+    }
+    if (typeof el !== 'object') return null;
+
+    var link = el.Link || el.link || el.url || '';
+    var magnet = el.MagnetUri || el.magnet || '';
+    var hash = el.Hash || el.hash || '';
+    if (!link && !magnet && !hash) return null;
+
+    return {
+      Title: el.Title || el.title || el.Name || el.name || '',
+      MagnetUri: magnet,
+      Link: link,
+      Hash: hash,
+      Size: el.Size || el.size || '',
+      Tracker: el.Tracker || el.tracker || '',
+      PublishDate: el.PublishDate || '',
+      _android: !!el._android
+    };
+  }
+
+  function compactCard(card, torrent) {
     if (!card || !card.id) return null;
     var isTv = !!(card.media_type === 'tv' || card.first_air_date || card.name || card.original_name || card.number_of_seasons);
-    return {
+    var res = {
       id: card.id,
       media_type: isTv ? 'tv' : 'movie',
       source: card.source || 'tmdb',
@@ -122,6 +146,11 @@
       release_date: card.release_date || '',
       first_air_date: card.first_air_date || ''
     };
+    var cleanTorrent = compactTorrent(torrent || card._ru_torrent);
+    if (cleanTorrent) {
+      res._ru_torrent = cleanTorrent;
+    }
+    return res;
   }
 
   function readStorageArray(key) {
@@ -195,16 +224,26 @@
     return false;
   }
 
-  function addToWatching(card) {
-    var clean = compactCard(card);
-    if (!clean) return;
-    var key = getCardKey(clean);
+  function addToWatching(card, torrent) {
+    var key = getCardKey(card);
     if (!key) return;
+
+    var existingList = getWatchingList();
+    var existingTorrent = null;
+    for (var i = 0; i < existingList.length; i++) {
+      if (getCardKey(existingList[i]) === key && existingList[i]._ru_torrent) {
+        existingTorrent = existingList[i]._ru_torrent;
+        break;
+      }
+    }
+
+    var clean = compactCard(card, torrent || existingTorrent);
+    if (!clean) return;
 
     // Если начали пересматривать — убираем из просмотренного
     removeFromWatched(clean);
 
-    var list = getWatchingList().filter(function (item) {
+    var list = existingList.filter(function (item) {
       return getCardKey(item) !== key;
     });
     list.unshift(clean);
@@ -213,7 +252,7 @@
   }
 
   function toggleWatched(card) {
-    var clean = compactCard(card);
+    var clean = compactCard(card, null);
     if (!clean) return false;
     var key = getCardKey(clean);
     if (!key) return false;
@@ -236,6 +275,32 @@
       }
       return true;
     }
+  }
+
+  function openSavedTorrent(torrent, card) {
+    try {
+      if (!torrent) return false;
+      lastOpenedCard = card;
+
+      if (torrent._android && window.Lampa && Lampa.Android && typeof Lampa.Android.openTorrent === 'function') {
+        Lampa.Android.openTorrent(torrent.MagnetUri || torrent.Link);
+        return true;
+      }
+
+      if (window.Lampa && Lampa.Torrent) {
+        if (typeof Lampa.Torrent.start === 'function') {
+          Lampa.Torrent.start(torrent, card);
+          return true;
+        }
+        if (typeof Lampa.Torrent.open === 'function') {
+          Lampa.Torrent.open(torrent, card);
+          return true;
+        }
+      }
+    } catch (e) {
+      logWarn('openSavedTorrent', e);
+    }
+    return false;
   }
 
   // --- Конфигурация блоков и рядов ---
@@ -818,7 +883,12 @@
 
   function makeWatchingNowPart() {
     return function (call) {
-      var list = getWatchingList();
+      var list = getWatchingList().map(function (item) {
+        var copy = compactCard(item, item._ru_torrent);
+        if (copy) copy._ru_watching_row = true;
+        return copy;
+      }).filter(Boolean);
+
       call({
         title: 'Смотрю сейчас',
         url: '',
@@ -956,6 +1026,39 @@
       };
     } catch (e) {
       logWarn('patchMainScreen', e);
+    }
+  }
+
+  function patchActivityPushForWatching() {
+    try {
+      if (!window.Lampa || !Lampa.Activity || typeof Lampa.Activity.push !== 'function') return;
+      if (Lampa.Activity.push._ruWatchingPatched) return;
+
+      var origPush = Lampa.Activity.push;
+      var wrappedPush = function (params) {
+        try {
+          if (
+            params &&
+            params.component === 'full' &&
+            !params._ru_force_full &&
+            params.card &&
+            params.card._ru_watching_row &&
+            params.card._ru_torrent
+          ) {
+            if (openSavedTorrent(params.card._ru_torrent, params.card)) {
+              return;
+            }
+          }
+        } catch (err) {
+          logWarn('activityPushIntercept', err);
+        }
+        return origPush.apply(this, arguments);
+      };
+
+      wrappedPush._ruWatchingPatched = true;
+      Lampa.Activity.push = wrappedPush;
+    } catch (e) {
+      logWarn('patchActivityPushForWatching', e);
     }
   }
 
@@ -1137,11 +1240,11 @@
     return lastOpenedCard;
   }
 
-  function markCardAsWatching(candidate) {
+  function markCardAsWatching(candidate, torrent) {
     try {
       var card = resolveCurrentCard(candidate);
       if (card && card.id) {
-        addToWatching(card);
+        addToWatching(card, torrent);
         settingsDirty = true;
       }
     } catch (err) {
@@ -1183,24 +1286,46 @@
     return null;
   }
 
+  function extractTorrentFromArgs(args, isAndroid) {
+    if (!args || !args.length) return null;
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i];
+      if (typeof a === 'string' && (a.indexOf('magnet:') === 0 || a.indexOf('.torrent') !== -1 || a.indexOf('http') === 0)) {
+        return { Link: a, MagnetUri: a.indexOf('magnet:') === 0 ? a : '', _android: !!isAndroid };
+      }
+      if (a && typeof a === 'object' && (a.MagnetUri || a.Link || a.Hash || a.hash || a.magnet || a.link)) {
+        var t = compactTorrent(a);
+        if (t && isAndroid) t._android = true;
+        return t;
+      }
+    }
+    return null;
+  }
+
   function patchTorrentDownloadHooks() {
     try {
       if (window.Lampa && Lampa.Torrent) {
         ['start', 'open', 'download', 'add'].forEach(function (fn) {
           wrapMethod(Lampa.Torrent, fn, function (args) {
-            markCardAsWatching(extractCardFromArgs(args));
+            markCardAsWatching(
+              extractCardFromArgs(args),
+              extractTorrentFromArgs(args, false)
+            );
           });
         });
       }
 
       if (window.Lampa && Lampa.Android) {
         wrapMethod(Lampa.Android, 'openTorrent', function (args) {
-          markCardAsWatching(extractCardFromArgs(args));
+          markCardAsWatching(
+            extractCardFromArgs(args),
+            extractTorrentFromArgs(args, true)
+          );
         });
         wrapMethod(Lampa.Android, 'openLink', function (args) {
           var url = args && args[0];
           if (typeof url === 'string' && (url.indexOf('magnet:') === 0 || url.indexOf('.torrent') !== -1)) {
-            markCardAsWatching(null);
+            markCardAsWatching(null, { Link: url, MagnetUri: url.indexOf('magnet:') === 0 ? url : '', _android: true });
           }
         });
       }
@@ -1208,7 +1333,10 @@
       if (window.Lampa && Lampa.Listener) {
         Lampa.Listener.follow('torrent', function (e) {
           if (e && (e.type === 'start' || e.type === 'open' || e.type === 'download' || e.type === 'add')) {
-            markCardAsWatching(e.movie || e.card || (e.data && e.data.movie));
+            markCardAsWatching(
+              e.movie || e.card || (e.data && e.data.movie),
+              e.element || e.torrent || (e.data && e.data.element)
+            );
           }
         });
       }
@@ -1230,7 +1358,7 @@
       // 1. Встроенный плеер (торрент или онлайн)
       if (window.Lampa && Lampa.Player && Lampa.Player.listener) {
         Lampa.Player.listener.follow('start', function (e) {
-          markCardAsWatching(e && (e.card || e.movie || (e.data && e.data.card)));
+          markCardAsWatching(e && (e.card || e.movie || (e.data && e.data.card)), null);
         });
       }
 
@@ -1238,13 +1366,14 @@
       if (window.Lampa && Lampa.Favorite && Lampa.Favorite.listener) {
         Lampa.Favorite.listener.follow('add', function (e) {
           if (e && e.where === 'history') {
-            markCardAsWatching(e.card);
+            markCardAsWatching(e.card, null);
           }
         });
       }
 
       // 3. Отправка торрента в торрент-качалку (Android / клиент / magnet)
       patchTorrentDownloadHooks();
+      patchActivityPushForWatching();
     } catch (e) {
       logWarn('hookPlaybackAndCardEvents', e);
     }
@@ -1313,80 +1442,127 @@
     }
   }
 
-  function addLeftMenuButton() {
+  // --- Боковое меню и списки «Смотрю сейчас» / «Просмотрено» ---
+
+  function backToController(controllerName) {
     try {
-      if (typeof window.$ !== 'function') return;
-      if ($('.menu__item[data-action="' + PLUGIN_ID + '"]').length) return;
-
-      var $menuList = $('.menu .menu__list').eq(0);
-      if (!$menuList.length) return;
-
-      var ico =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="2" y="4" width="20" height="16" rx="2"/>' +
-        '<polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/>' +
-        '</svg>';
-
-      var item = $(
-        '<li class="menu__item selector" data-action="' + PLUGIN_ID + '">' +
-          '<div class="menu__ico">' + ico + '</div>' +
-          '<div class="menu__text">Наше кино</div>' +
-        '</li>'
-      );
-
-      item.on('hover:enter', function () {
-        currentMode = 'ru';
-        patchMainScreen();
-        Lampa.Activity.push({
-          url: '',
-          title: 'Наше кино',
-          component: 'main',
-          source: 'tmdb',
-          page: 1,
-          ru_mode: 'ru',
-          ru_ts: Date.now()
-        });
-      });
-
-      $menuList.append(item);
+      if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
+        Lampa.Controller.toggle(controllerName || 'settings_component');
+      }
     } catch (e) {
-      logWarn('addLeftMenuButton', e);
+      logWarn('backToController', e);
     }
   }
 
   function backToSettings() {
+    backToController('settings_component');
+  }
+
+  function openCardFullForced(card) {
     try {
-      if (Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
-        Lampa.Controller.toggle('settings_component');
-      }
+      Lampa.Activity.push({
+        url: '',
+        component: 'full',
+        id: card.id,
+        method: card.media_type === 'tv' ? 'tv' : 'movie',
+        card: card,
+        source: card.source || 'tmdb',
+        _ru_force_full: true
+      });
     } catch (e) {
-      logWarn('backToSettings', e);
+      logWarn('openCardFullForced', e);
     }
   }
 
-  function closeSettingsCompletely() {
+  function openWatchingItemActions(card, returnController) {
     try {
-      if (Lampa.Settings && typeof Lampa.Settings.close === 'function') {
-        Lampa.Settings.close();
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var items = [];
+      if (card._ru_torrent) {
+        items.push({
+          title: 'Открыть торрент',
+          subtitle: card._ru_torrent.Title || 'Перейти к сохранённой раздаче',
+          action: 'torrent'
+        });
+      }
+      items.push({
+        title: 'Открыть карточку фильма',
+        subtitle: 'Описание, сезоны и другие раздачи',
+        action: 'card'
+      });
+      items.push({
+        title: 'Отметить как «Просмотрено»',
+        subtitle: 'Убрать из «Смотрю сейчас» и скрыть с главной',
+        action: 'watched'
+      });
+
+      Lampa.Select.show({
+        title: getCardTitle(card),
+        items: items,
+        onSelect: function (item) {
+          if (item.action === 'torrent') {
+            openSavedTorrent(card._ru_torrent, card);
+          } else if (item.action === 'card') {
+            openCardFullForced(card);
+          } else if (item.action === 'watched') {
+            toggleWatched(card);
+            settingsDirty = true;
+            openWatchingListSelect(returnController);
+          }
+        },
+        onBack: function () {
+          openWatchingListSelect(returnController);
+        }
+      });
+    } catch (e) {
+      logWarn('openWatchingItemActions', e);
+      openWatchingListSelect(returnController);
+    }
+  }
+
+  function openWatchingListSelect(returnController) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var list = getWatchingList();
+      if (!list.length) {
+        if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+          Lampa.Noty.show('Список «Смотрю сейчас» пуст');
+        }
+        backToController(returnController);
         return;
       }
-      if (Lampa.Controller && typeof Lampa.Controller.back === 'function') {
-        Lampa.Controller.back();
-        setTimeout(function () {
-          try {
-            var enabled = Lampa.Controller.enabled();
-            if (enabled && (enabled.name === 'settings' || enabled.name === 'settings_component')) {
-              Lampa.Controller.back();
-            }
-          } catch (e) {}
-        }, 50);
+
+      var items = [];
+      for (var i = 0; i < list.length; i++) {
+        var card = list[i];
+        items.push({
+          title: getCardTitle(card),
+          subtitle: card._ru_torrent ? ('Торрент: ' + (card._ru_torrent.Title || 'сохранён')) : 'Карточка фильма',
+          card: card
+        });
       }
+
+      Lampa.Select.show({
+        title: 'Смотрю сейчас (' + list.length + ')',
+        items: items,
+        onSelect: function (item) {
+          openWatchingItemActions(item.card, returnController);
+        },
+        onBack: function () {
+          backToController(returnController);
+          if (settingsDirty) applyDirtySettings();
+        }
+      });
     } catch (e) {
-      logWarn('closeSettingsCompletely', e);
+      logWarn('openWatchingListSelect', e);
+      backToController(returnController);
     }
   }
 
-  function openWatchedListSelect() {
+  function openWatchedListSelect(returnController) {
+    var targetBack = returnController || 'settings_component';
     try {
       if (!window.Lampa || !Lampa.Select) return;
 
@@ -1395,7 +1571,7 @@
         if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
           Lampa.Noty.show('Список просмотренного пуст');
         }
-        backToSettings();
+        backToController(targetBack);
         return;
       }
 
@@ -1426,20 +1602,106 @@
             if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
               Lampa.Noty.show('Список просмотренного очищен');
             }
-            backToSettings();
+            backToController(targetBack);
+            if (targetBack === 'menu') applyDirtySettings();
           } else if (item.card) {
             removeFromWatched(item.card);
             settingsDirty = true;
-            openWatchedListSelect();
+            openWatchedListSelect(targetBack);
           }
         },
         onBack: function () {
-          backToSettings();
+          backToController(targetBack);
+          if (targetBack === 'menu' && settingsDirty) applyDirtySettings();
         }
       });
     } catch (e) {
       logWarn('openWatchedListSelect', e);
-      backToSettings();
+      backToController(targetBack);
+    }
+  }
+
+  function addMenuItem($menuList, actionId, title, svgIco, onEnter) {
+    if ($('.menu__item[data-action="' + actionId + '"]').length) return;
+    var item = $(
+      '<li class="menu__item selector" data-action="' + actionId + '">' +
+        '<div class="menu__ico">' + svgIco + '</div>' +
+        '<div class="menu__text">' + title + '</div>' +
+      '</li>'
+    );
+    item.on('hover:enter', onEnter);
+    $menuList.append(item);
+  }
+
+  function addLeftMenuButtons() {
+    try {
+      if (typeof window.$ !== 'function') return;
+
+      var $menuList = $('.menu .menu__list').eq(0);
+      if (!$menuList.length) return;
+
+      var icoMain =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="2" y="4" width="20" height="16" rx="2"/>' +
+        '<polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/>' +
+        '</svg>';
+
+      var icoWatching =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="12" cy="12" r="9"/>' +
+        '<polygon points="10,8 16,12 10,16" fill="currentColor" stroke="none"/>' +
+        '</svg>';
+
+      var icoWatched =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="20 6 9 17 4 12"/>' +
+        '</svg>';
+
+      addMenuItem($menuList, PLUGIN_ID, 'Наше кино', icoMain, function () {
+        currentMode = 'ru';
+        patchMainScreen();
+        Lampa.Activity.push({
+          url: '',
+          title: 'Наше кино',
+          component: 'main',
+          source: 'tmdb',
+          page: 1,
+          ru_mode: 'ru',
+          ru_ts: Date.now()
+        });
+      });
+
+      addMenuItem($menuList, PLUGIN_ID + '_menu_watching', 'Смотрю сейчас', icoWatching, function () {
+        openWatchingListSelect('menu');
+      });
+
+      addMenuItem($menuList, PLUGIN_ID + '_menu_watched', 'Просмотрено', icoWatched, function () {
+        openWatchedListSelect('menu');
+      });
+    } catch (e) {
+      logWarn('addLeftMenuButtons', e);
+    }
+  }
+
+  function closeSettingsCompletely() {
+    try {
+      if (Lampa.Settings && typeof Lampa.Settings.close === 'function') {
+        Lampa.Settings.close();
+        return;
+      }
+      if (Lampa.Controller && typeof Lampa.Controller.back === 'function') {
+        Lampa.Controller.back();
+        setTimeout(function () {
+          try {
+            var enabled = Lampa.Controller.enabled();
+            if (enabled && (enabled.name === 'settings' || enabled.name === 'settings_component')) {
+              Lampa.Controller.back();
+            }
+          } catch (e) {}
+        }, 50);
+      }
+    } catch (e) {
+      logWarn('closeSettingsCompletely', e);
     }
   }
 
@@ -1752,7 +2014,7 @@
           description: 'Посмотреть, вернуть на главную или очистить отмеченные'
         },
         onChange: function () {
-          openWatchedListSelect();
+          openWatchedListSelect('settings_component');
         }
       });
 
@@ -1881,7 +2143,7 @@
       applyInitialMode();
       addSettingsSection();
       patchMainScreen();
-      setTimeout(addLeftMenuButton, 500);
+      setTimeout(addLeftMenuButtons, 500);
       hookAppEvents();
       hookPlaybackAndCardEvents();
 
