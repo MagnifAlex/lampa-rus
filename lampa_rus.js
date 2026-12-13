@@ -2,6 +2,8 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
+  var currentMode = 'ru'; // 'ru' или 'standard' на текущую сессию
+  var modalShown = false;
 
   var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
@@ -345,10 +347,104 @@
       if (tmdb._ruMainPatched) return;
       tmdb._ruMainPatched = true;
 
+      var originalMain = tmdb.main;
+
       tmdb.main = function (params, oncomplite, onerror) {
+        var forced = !!(params && params.ru_only_force);
+
+        if (currentMode === 'standard' && !forced && typeof originalMain === 'function') {
+          return originalMain.call(this, params, oncomplite, onerror);
+        }
+
         var parts = buildRuParts();
         Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
+    } catch (e) {}
+  }
+
+  function showModeModal() {
+    try {
+      if (modalShown) return;
+      if (!window.Lampa || !Lampa.Modal || typeof window.$ !== 'function') return;
+      modalShown = true;
+
+      var seconds = 5;
+      var closed = false;
+      var timer = null;
+
+      var $html = $(
+        '<div class="about">' +
+          'Выберите режим главной страницы.<br>' +
+          '<span class="ru-mode-countdown" style="opacity:0.75;">Автовыбор «Русское» через ' + seconds + ' сек...</span>' +
+        '</div>'
+      );
+
+      function stopTimer() {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      }
+
+      function closeSafe() {
+        if (closed) return;
+        closed = true;
+        stopTimer();
+        try {
+          Lampa.Modal.close();
+        } catch (e) {}
+      }
+
+      Lampa.Modal.open({
+        title: 'Главная страница',
+        html: $html,
+        size: 'small',
+        buttons_position: 'outside',
+        buttons: [
+          {
+            name: 'Русское',
+            onSelect: function () {
+              currentMode = 'ru';
+              closeSafe();
+            }
+          },
+          {
+            name: 'Стандарт',
+            onSelect: function () {
+              currentMode = 'standard';
+              closeSafe();
+
+              var activityParams = {
+                url: '',
+                title: 'Главная',
+                component: 'main',
+                source: 'tmdb',
+                page: 1
+              };
+
+              if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
+                Lampa.Activity.replace(activityParams);
+              } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
+                Lampa.Activity.push(activityParams);
+              }
+            }
+          }
+        ],
+        onBack: function () {
+          currentMode = 'ru';
+          closeSafe();
+        }
+      });
+
+      timer = setInterval(function () {
+        seconds -= 1;
+        if (seconds <= 0) {
+          currentMode = 'ru';
+          closeSafe();
+        } else {
+          $html.find('.ru-mode-countdown').text('Автовыбор «Русское» через ' + seconds + ' сек...');
+        }
+      }, 1000);
     } catch (e) {}
   }
 
@@ -374,11 +470,13 @@
       );
 
       item.on('hover:enter', function () {
+        currentMode = 'ru';
         Lampa.Activity.push({
           url: '',
           title: 'Наше кино',
           component: 'main',
           source: 'tmdb',
+          ru_only_force: true,
           page: 1
         });
       });
@@ -391,6 +489,7 @@
     try {
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
+      setTimeout(showModeModal, 800);
     } catch (e) {}
   }
 
