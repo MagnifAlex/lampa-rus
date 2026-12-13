@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v23';
+  var PLUGIN_VER = 'v24';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -409,7 +409,8 @@
         map[row.id] = {
           row: row,
           blockId: block.id,
-          blockTitle: block.title
+          blockTitle: block.title,
+          isBest: row.title.indexOf('Лучшие') === 0
         };
         defaultOrder.push(row.id);
       }
@@ -458,6 +459,52 @@
     }
 
     return result;
+  }
+
+  function applyBestAtBottom(order, map) {
+    var result = order.slice();
+    var blockIndices = {};
+
+    for (var i = 0; i < result.length; i++) {
+      var entry = map[result[i]];
+      if (!entry) continue;
+      if (!blockIndices[entry.blockId]) {
+        blockIndices[entry.blockId] = [];
+      }
+      blockIndices[entry.blockId].push(i);
+    }
+
+    for (var blockId in blockIndices) {
+      if (!blockIndices.hasOwnProperty(blockId)) continue;
+      var indices = blockIndices[blockId];
+      var regular = [];
+      var best = [];
+
+      for (var j = 0; j < indices.length; j++) {
+        var rowId = result[indices[j]];
+        if (map[rowId] && map[rowId].isBest) {
+          best.push(rowId);
+        } else {
+          regular.push(rowId);
+        }
+      }
+
+      var combined = regular.concat(best);
+      for (var k = 0; k < indices.length; k++) {
+        result[indices[k]] = combined[k];
+      }
+    }
+
+    return result;
+  }
+
+  function getEffectiveRowOrder() {
+    var data = getAllRowsMap();
+    var order = getSavedRowOrder();
+    if (getBool('best_at_bottom', false)) {
+      return applyBestAtBottom(order, data.map);
+    }
+    return order;
   }
 
   function saveRowOrder(order) {
@@ -573,7 +620,7 @@
   function buildRuParts() {
     var data = getAllRowsMap();
     var map = data.map;
-    var order = getSavedRowOrder();
+    var order = getEffectiveRowOrder();
     var parts = [];
 
     for (var i = 0; i < order.length; i++) {
@@ -980,7 +1027,7 @@
   function getActiveRowIds() {
     var data = getAllRowsMap();
     var map = data.map;
-    var fullOrder = getSavedRowOrder();
+    var fullOrder = getEffectiveRowOrder();
     var activeIds = [];
 
     for (var i = 0; i < fullOrder.length; i++) {
@@ -996,7 +1043,7 @@
   }
 
   function moveRowInOrder(rowId, action) {
-    var fullOrder = getSavedRowOrder();
+    var fullOrder = getEffectiveRowOrder();
     var activeIds = getActiveRowIds();
 
     var idx = activeIds.indexOf(rowId);
@@ -1112,6 +1159,7 @@
   function resetAllSettings() {
     try {
       Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
+      Lampa.Storage.set(PLUGIN_ID + '_best_at_bottom', false);
       currentMode = 'ru';
       var blocks = getBlocksConfig();
       var defaultOrder = [];
@@ -1168,6 +1216,22 @@
         },
         onChange: function (value) {
           currentMode = value === 'standard' ? 'standard' : 'ru';
+          settingsDirty = true;
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_best_at_bottom',
+          type: 'trigger',
+          default: false
+        },
+        field: {
+          name: '«Лучшие» в конец категории',
+          description: 'Сначала обычные подборки, затем «Лучшие» внизу каждого блока'
+        },
+        onChange: function () {
           settingsDirty = true;
         }
       });
