@@ -2,8 +2,8 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var currentMode = 'ru'; // 'ru' или 'standard' на текущую сессию
-  var modalShown = false;
+  var currentMode = 'ru'; // 'ru' или 'standard'
+  var isModalOpen = false;
 
   var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
@@ -364,9 +364,9 @@
 
   function showModeModal() {
     try {
-      if (modalShown) return;
+      if (isModalOpen) return;
       if (!window.Lampa || !Lampa.Modal || typeof window.$ !== 'function') return;
-      modalShown = true;
+      isModalOpen = true;
 
       var seconds = 5;
       var closed = false;
@@ -389,10 +389,34 @@
       function closeSafe() {
         if (closed) return;
         closed = true;
+        isModalOpen = false;
         stopTimer();
         try {
           Lampa.Modal.close();
         } catch (e) {}
+      }
+
+      function applyMode(newMode) {
+        var changed = currentMode !== newMode;
+        currentMode = newMode;
+        closeSafe();
+
+        if (changed) {
+          var activityParams = {
+            url: '',
+            title: newMode === 'ru' ? 'Наше кино' : 'Главная',
+            component: 'main',
+            source: 'tmdb',
+            page: 1
+          };
+          if (newMode === 'ru') activityParams.ru_only_force = true;
+
+          if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
+            Lampa.Activity.replace(activityParams);
+          } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
+            Lampa.Activity.push(activityParams);
+          }
+        }
       }
 
       Lampa.Modal.open({
@@ -404,47 +428,57 @@
           {
             name: 'Русское',
             onSelect: function () {
-              currentMode = 'ru';
-              closeSafe();
+              applyMode('ru');
             }
           },
           {
             name: 'Стандарт',
             onSelect: function () {
-              currentMode = 'standard';
-              closeSafe();
-
-              var activityParams = {
-                url: '',
-                title: 'Главная',
-                component: 'main',
-                source: 'tmdb',
-                page: 1
-              };
-
-              if (Lampa.Activity && typeof Lampa.Activity.replace === 'function') {
-                Lampa.Activity.replace(activityParams);
-              } else if (Lampa.Activity && typeof Lampa.Activity.push === 'function') {
-                Lampa.Activity.push(activityParams);
-              }
+              applyMode('standard');
             }
           }
         ],
         onBack: function () {
-          currentMode = 'ru';
-          closeSafe();
+          applyMode('ru');
         }
       });
 
       timer = setInterval(function () {
         seconds -= 1;
         if (seconds <= 0) {
-          currentMode = 'ru';
-          closeSafe();
+          applyMode('ru');
         } else {
           $html.find('.ru-mode-countdown').text('Автовыбор «Русское» через ' + seconds + ' сек...');
         }
       }, 1000);
+    } catch (e) {
+      isModalOpen = false;
+    }
+  }
+
+  function hookAppResume() {
+    try {
+      var hiddenAt = 0;
+      document.addEventListener('visibilitychange', function () {
+        try {
+          if (document.hidden) {
+            hiddenAt = Date.now();
+          } else if (hiddenAt > 0) {
+            var awayMs = Date.now() - hiddenAt;
+            hiddenAt = 0;
+
+            if (awayMs > 2000) {
+              var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+                ? Lampa.Activity.active()
+                : null;
+
+              if (!active || active.component === 'main') {
+                setTimeout(showModeModal, 300);
+              }
+            }
+          }
+        } catch (e) {}
+      });
     } catch (e) {}
   }
 
@@ -490,6 +524,7 @@
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
       setTimeout(showModeModal, 800);
+      hookAppResume();
     } catch (e) {}
   }
 
