@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v22';
+  var PLUGIN_VER = 'v23';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -12,6 +12,7 @@
   var isModalOpen = false;
   var lastModalAt = 0;
   var lastAutoReloadAt = 0;
+  var settingsDirty = false;
 
   var responseCache = {};
   var requestQueue = [];
@@ -621,6 +622,29 @@
     }
   }
 
+  function applyDirtySettings() {
+    if (!settingsDirty) return;
+    settingsDirty = false;
+
+    try {
+      var sm = getStartMode();
+      var targetMode = sm === 'standard' ? 'standard' : 'ru';
+      currentMode = targetMode;
+
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+
+      if (!active || active.component === 'main') {
+        setTimeout(function () {
+          reloadMain(targetMode);
+        }, 150);
+      }
+    } catch (e) {
+      logWarn('applyDirtySettings', e);
+    }
+  }
+
   function ensureRuMainIfNeeded() {
     try {
       if (getStartMode() !== 'ru') return;
@@ -804,6 +828,37 @@
             logWarn('activityListener', err);
           }
         });
+
+        Lampa.Listener.follow('settings', function (e) {
+          if (e && e.type === 'close') {
+            applyDirtySettings();
+          }
+        });
+      }
+
+      if (window.Lampa && Lampa.Settings && Lampa.Settings.listener) {
+        Lampa.Settings.listener.follow('close', function () {
+          applyDirtySettings();
+        });
+      }
+
+      if (window.Lampa && Lampa.Controller && Lampa.Controller.listener) {
+        Lampa.Controller.listener.follow('toggle', function (e) {
+          try {
+            if (!settingsDirty || !e || !e.name) return;
+            var stayInSettings =
+              e.name === 'settings' ||
+              e.name === 'settings_component' ||
+              e.name === 'select' ||
+              e.name === 'modal';
+
+            if (!stayInSettings) {
+              applyDirtySettings();
+            }
+          } catch (err) {
+            logWarn('controllerToggle', err);
+          }
+        });
       }
     } catch (e) {
       logWarn('hookAppEvents', e);
@@ -906,6 +961,7 @@
         onSelect: function (item) {
           try {
             Lampa.Storage.set(PLUGIN_ID + '_row_' + item.rowId, !item.enabled);
+            settingsDirty = true;
           } catch (e) {
             logWarn('toggleRow', e);
           }
@@ -964,6 +1020,7 @@
       }
 
       saveRowOrder(activeIds.concat(hiddenIds));
+      settingsDirty = true;
     }
 
     return { pos: newIdx + 1, total: activeIds.length };
@@ -1068,6 +1125,7 @@
       }
       saveRowOrder(defaultOrder);
       responseCache = {};
+      settingsDirty = true;
 
       if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
         Lampa.Noty.show('Настройки и порядок рядов сброшены');
@@ -1110,6 +1168,7 @@
         },
         onChange: function (value) {
           currentMode = value === 'standard' ? 'standard' : 'ru';
+          settingsDirty = true;
         }
       });
 
@@ -1131,6 +1190,9 @@
             field: {
               name: 'Блок: ' + block.title,
               description: 'Включить или скрыть всю категорию целиком'
+            },
+            onChange: function () {
+              settingsDirty = true;
             }
           });
         })(blocks[i]);
@@ -1193,6 +1255,7 @@
           description: 'Закрыть настройки и перезагрузить главную страницу'
         },
         onChange: function () {
+          settingsDirty = false;
           var sm = getStartMode();
           var targetMode = sm === 'standard' ? 'standard' : 'ru';
           closeSettingsCompletely();
