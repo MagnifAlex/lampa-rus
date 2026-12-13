@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v25';
+  var PLUGIN_VER = 'v27';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -13,6 +13,7 @@
   var lastModalAt = 0;
   var lastAutoReloadAt = 0;
   var settingsDirty = false;
+  var lastOpenedCard = null;
 
   var responseCache = {};
   var requestQueue = [];
@@ -86,6 +87,158 @@
     }
     return defaultVal;
   }
+
+  // --- Локальные списки: «Просмотрено» и «Смотрю сейчас» ---
+
+  function getCardKey(card) {
+    if (!card || !card.id) return '';
+    var type = card.media_type;
+    if (!type) {
+      type = (card.first_air_date || card.name || card.original_name || card.number_of_seasons) ? 'tv' : 'movie';
+    }
+    return type + '_' + card.id;
+  }
+
+  function getCardTitle(card) {
+    if (!card) return 'Без названия';
+    return card.title || card.name || card.original_title || card.original_name || ('ID ' + card.id);
+  }
+
+  function compactCard(card) {
+    if (!card || !card.id) return null;
+    var isTv = !!(card.media_type === 'tv' || card.first_air_date || card.name || card.original_name || card.number_of_seasons);
+    return {
+      id: card.id,
+      media_type: isTv ? 'tv' : 'movie',
+      source: card.source || 'tmdb',
+      title: card.title || card.name || '',
+      name: card.name || card.title || '',
+      original_title: card.original_title || card.original_name || '',
+      original_name: card.original_name || card.original_title || '',
+      poster_path: card.poster_path || '',
+      backdrop_path: card.backdrop_path || '',
+      overview: card.overview || '',
+      vote_average: card.vote_average || 0,
+      release_date: card.release_date || '',
+      first_air_date: card.first_air_date || ''
+    };
+  }
+
+  function readStorageArray(key) {
+    try {
+      var val = Lampa.Storage.get(PLUGIN_ID + '_' + key, []);
+      if (typeof val === 'string') val = JSON.parse(val);
+      return Array.isArray(val) ? val : [];
+    } catch (e) {
+      logWarn('readStorageArray:' + key, e);
+      return [];
+    }
+  }
+
+  function writeStorageArray(key, arr) {
+    try {
+      Lampa.Storage.set(PLUGIN_ID + '_' + key, arr);
+    } catch (e) {
+      logWarn('writeStorageArray:' + key, e);
+    }
+  }
+
+  function getWatchedList() {
+    return readStorageArray('watched_list');
+  }
+
+  function getWatchedMap() {
+    var list = getWatchedList();
+    var map = {};
+    for (var i = 0; i < list.length; i++) {
+      var k = getCardKey(list[i]);
+      if (k) map[k] = true;
+    }
+    return map;
+  }
+
+  function isCardWatched(card) {
+    var key = getCardKey(card);
+    if (!key) return false;
+    return !!getWatchedMap()[key];
+  }
+
+  function getWatchingList() {
+    return readStorageArray('watching_list');
+  }
+
+  function removeFromWatching(card) {
+    var key = getCardKey(card);
+    if (!key) return false;
+    var list = getWatchingList();
+    var filtered = list.filter(function (item) {
+      return getCardKey(item) !== key;
+    });
+    if (filtered.length !== list.length) {
+      writeStorageArray('watching_list', filtered);
+      return true;
+    }
+    return false;
+  }
+
+  function removeFromWatched(card) {
+    var key = getCardKey(card);
+    if (!key) return false;
+    var list = getWatchedList();
+    var filtered = list.filter(function (item) {
+      return getCardKey(item) !== key;
+    });
+    if (filtered.length !== list.length) {
+      writeStorageArray('watched_list', filtered);
+      return true;
+    }
+    return false;
+  }
+
+  function addToWatching(card) {
+    var clean = compactCard(card);
+    if (!clean) return;
+    var key = getCardKey(clean);
+    if (!key) return;
+
+    // Если начали пересматривать — убираем из просмотренного
+    removeFromWatched(clean);
+
+    var list = getWatchingList().filter(function (item) {
+      return getCardKey(item) !== key;
+    });
+    list.unshift(clean);
+    if (list.length > 30) list = list.slice(0, 30);
+    writeStorageArray('watching_list', list);
+  }
+
+  function toggleWatched(card) {
+    var clean = compactCard(card);
+    if (!clean) return false;
+    var key = getCardKey(clean);
+    if (!key) return false;
+
+    if (isCardWatched(clean)) {
+      removeFromWatched(clean);
+      if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+        Lampa.Noty.show('Убрано из просмотренного: ' + getCardTitle(clean));
+      }
+      return false;
+    } else {
+      removeFromWatching(clean);
+      var list = getWatchedList().filter(function (item) {
+        return getCardKey(item) !== key;
+      });
+      list.unshift(clean);
+      writeStorageArray('watched_list', list);
+      if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+        Lampa.Noty.show('Отмечено как просмотренное: ' + getCardTitle(clean));
+      }
+      return true;
+    }
+  }
+
+  // --- Конфигурация блоков и рядов ---
 
   function getBlocksConfig() {
     var currentYear = new Date().getFullYear();
@@ -551,6 +704,17 @@
     }
   }
 
+  function filterWatched(results) {
+    if (!Array.isArray(results)) return [];
+    if (!getBool('hide_watched', true)) return results;
+
+    var watchedMap = getWatchedMap();
+    return results.filter(function (item) {
+      var key = getCardKey(item);
+      return !key || !watchedMap[key];
+    });
+  }
+
   function filterCards(results) {
     if (!Array.isArray(results)) return [];
 
@@ -601,23 +765,22 @@
         { page: 1 },
         function (json) {
           json = json || {};
-          var filtered = filterCards(json.results);
-          var payload = {
+          var cleaned = filterCards(json.results);
+          if (cleaned.length > 0) {
+            responseCache[task.endpoint] = {
+              ts: Date.now(),
+              results: cleaned,
+              total_pages: json.total_pages || 1
+            };
+          }
+          done({
             title: task.title,
             url: task.endpoint,
             source: 'tmdb',
-            results: filtered,
+            results: filterWatched(cleaned),
             page: json.page || 1,
             total_pages: json.total_pages || 1
-          };
-          if (filtered.length > 0) {
-            responseCache[task.endpoint] = {
-              ts: Date.now(),
-              results: filtered,
-              total_pages: payload.total_pages
-            };
-          }
-          done(payload);
+          });
         },
         function () {
           done({ title: task.title, url: task.endpoint, source: 'tmdb', results: [] });
@@ -637,7 +800,7 @@
           title: title,
           url: endpoint,
           source: 'tmdb',
-          results: cached.results.slice(),
+          results: filterWatched(cached.results.slice()),
           page: 1,
           total_pages: cached.total_pages
         });
@@ -653,11 +816,29 @@
     };
   }
 
+  function makeWatchingNowPart() {
+    return function (call) {
+      var list = getWatchingList();
+      call({
+        title: 'Смотрю сейчас',
+        url: '',
+        source: 'tmdb',
+        results: list,
+        page: 1,
+        total_pages: 1
+      });
+    };
+  }
+
   function buildRuParts() {
     var data = getAllRowsMap();
     var map = data.map;
     var order = getEffectiveRowOrder();
     var parts = [];
+
+    if (getBool('show_watching_now', true) && getWatchingList().length > 0) {
+      parts.push(makeWatchingNowPart());
+    }
 
     for (var i = 0; i < order.length; i++) {
       var entry = map[order[i]];
@@ -887,6 +1068,188 @@
     }
   }
 
+  // --- Кнопка «Просмотрено» в карточке и отслеживание запуска/скачивания торрентов ---
+
+  function updateWatchedButtonUI($btn, watched) {
+    $btn.find('span').text(watched ? 'Просмотрено ✓' : 'Просмотрено');
+    $btn.css('opacity', watched ? '1' : '0.85');
+    if (watched) {
+      $btn.addClass('active');
+    } else {
+      $btn.removeClass('active');
+    }
+  }
+
+  function injectWatchedButton(e) {
+    try {
+      if (!e || !e.data || !e.data.movie || !e.object || !e.object.activity) return;
+      var card = e.data.movie;
+      lastOpenedCard = card;
+
+      var $render = e.object.activity.render();
+      if (!$render || !$render.length) return;
+      if ($render.find('.button--ru-watched').length) return;
+
+      var $buttons = $render.find('.full-start-new__buttons, .full-start__buttons').first();
+      if (!$buttons.length) return;
+
+      var watched = isCardWatched(card);
+      var icon =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="20 6 9 17 4 12"></polyline>' +
+        '</svg>';
+
+      var $btn = $(
+        '<div class="full-start__button selector button--ru-watched">' +
+          icon +
+          '<span></span>' +
+        '</div>'
+      );
+
+      updateWatchedButtonUI($btn, watched);
+
+      $btn.on('hover:enter', function () {
+        var nowWatched = toggleWatched(card);
+        updateWatchedButtonUI($btn, nowWatched);
+        settingsDirty = true;
+      });
+
+      var $book = $buttons.find('.button--book').first();
+      if ($book.length) {
+        $book.after($btn);
+      } else {
+        $buttons.append($btn);
+      }
+    } catch (err) {
+      logWarn('injectWatchedButton', err);
+    }
+  }
+
+  function resolveCurrentCard(candidate) {
+    if (candidate && candidate.id) return candidate;
+    try {
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+      if (active && active.card && active.card.id) return active.card;
+      if (active && active.movie && active.movie.id) return active.movie;
+    } catch (e) {}
+    return lastOpenedCard;
+  }
+
+  function markCardAsWatching(candidate) {
+    try {
+      var card = resolveCurrentCard(candidate);
+      if (card && card.id) {
+        addToWatching(card);
+        settingsDirty = true;
+      }
+    } catch (err) {
+      logWarn('markCardAsWatching', err);
+    }
+  }
+
+  function wrapMethod(obj, methodName, onCall) {
+    try {
+      if (!obj || typeof obj[methodName] !== 'function') return;
+      if (obj[methodName]._ruWrapped) return;
+      var orig = obj[methodName];
+      var wrapped = function () {
+        try {
+          onCall(arguments);
+        } catch (err) {
+          logWarn('wrap:' + methodName, err);
+        }
+        return orig.apply(this, arguments);
+      };
+      wrapped._ruWrapped = true;
+      obj[methodName] = wrapped;
+    } catch (e) {
+      logWarn('wrapMethod:' + methodName, e);
+    }
+  }
+
+  function extractCardFromArgs(args) {
+    if (!args || !args.length) return null;
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i];
+      if (!a || typeof a !== 'object') continue;
+      if (a.id && (a.title || a.name || a.original_title || a.original_name || a.poster_path)) {
+        return a;
+      }
+      if (a.movie && a.movie.id) return a.movie;
+      if (a.card && a.card.id) return a.card;
+    }
+    return null;
+  }
+
+  function patchTorrentDownloadHooks() {
+    try {
+      if (window.Lampa && Lampa.Torrent) {
+        ['start', 'open', 'download', 'add'].forEach(function (fn) {
+          wrapMethod(Lampa.Torrent, fn, function (args) {
+            markCardAsWatching(extractCardFromArgs(args));
+          });
+        });
+      }
+
+      if (window.Lampa && Lampa.Android) {
+        wrapMethod(Lampa.Android, 'openTorrent', function (args) {
+          markCardAsWatching(extractCardFromArgs(args));
+        });
+        wrapMethod(Lampa.Android, 'openLink', function (args) {
+          var url = args && args[0];
+          if (typeof url === 'string' && (url.indexOf('magnet:') === 0 || url.indexOf('.torrent') !== -1)) {
+            markCardAsWatching(null);
+          }
+        });
+      }
+
+      if (window.Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('torrent', function (e) {
+          if (e && (e.type === 'start' || e.type === 'open' || e.type === 'download' || e.type === 'add')) {
+            markCardAsWatching(e.movie || e.card || (e.data && e.data.movie));
+          }
+        });
+      }
+    } catch (e) {
+      logWarn('patchTorrentDownloadHooks', e);
+    }
+  }
+
+  function hookPlaybackAndCardEvents() {
+    try {
+      if (window.Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('full', function (e) {
+          if (e && e.type === 'complite') {
+            injectWatchedButton(e);
+          }
+        });
+      }
+
+      // 1. Встроенный плеер (торрент или онлайн)
+      if (window.Lampa && Lampa.Player && Lampa.Player.listener) {
+        Lampa.Player.listener.follow('start', function (e) {
+          markCardAsWatching(e && (e.card || e.movie || (e.data && e.data.card)));
+        });
+      }
+
+      // 2. Внешний плеер (Vimu / MX Player): Lampa пишет карточку в «Историю» при открытии торрента
+      if (window.Lampa && Lampa.Favorite && Lampa.Favorite.listener) {
+        Lampa.Favorite.listener.follow('add', function (e) {
+          if (e && e.where === 'history') {
+            markCardAsWatching(e.card);
+          }
+        });
+      }
+
+      // 3. Отправка торрента в торрент-качалку (Android / клиент / magnet)
+      patchTorrentDownloadHooks();
+    } catch (e) {
+      logWarn('hookPlaybackAndCardEvents', e);
+    }
+  }
+
   function hookAppEvents() {
     try {
       document.addEventListener('resume', handleAppResume, false);
@@ -903,7 +1266,9 @@
         Lampa.Listener.follow('activity', function (e) {
           try {
             if (e && e.type === 'start' && e.component === 'main') {
-              if (getStartMode() === 'ru' && lastRenderedMode !== 'ru') {
+              if (settingsDirty) {
+                applyDirtySettings();
+              } else if (getStartMode() === 'ru' && lastRenderedMode !== 'ru') {
                 setTimeout(ensureRuMainIfNeeded, 200);
               }
             }
@@ -1018,6 +1383,63 @@
       }
     } catch (e) {
       logWarn('closeSettingsCompletely', e);
+    }
+  }
+
+  function openWatchedListSelect() {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+
+      var list = getWatchedList();
+      if (!list.length) {
+        if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+          Lampa.Noty.show('Список просмотренного пуст');
+        }
+        backToSettings();
+        return;
+      }
+
+      var items = [
+        {
+          title: 'Очистить весь список (' + list.length + ')',
+          subtitle: 'Вернуть все фильмы и сериалы на главную',
+          clearAll: true
+        }
+      ];
+
+      for (var i = 0; i < list.length; i++) {
+        var card = list[i];
+        items.push({
+          title: getCardTitle(card),
+          subtitle: 'Нажмите, чтобы убрать из просмотренного',
+          card: card
+        });
+      }
+
+      Lampa.Select.show({
+        title: 'Просмотрено (' + list.length + ')',
+        items: items,
+        onSelect: function (item) {
+          if (item.clearAll) {
+            writeStorageArray('watched_list', []);
+            settingsDirty = true;
+            if (Lampa.Noty && typeof Lampa.Noty.show === 'function') {
+              Lampa.Noty.show('Список просмотренного очищен');
+            }
+            backToSettings();
+          } else if (item.card) {
+            removeFromWatched(item.card);
+            settingsDirty = true;
+            openWatchedListSelect();
+          }
+        },
+        onBack: function () {
+          backToSettings();
+        }
+      });
+    } catch (e) {
+      logWarn('openWatchedListSelect', e);
+      backToSettings();
     }
   }
 
@@ -1196,6 +1618,8 @@
     try {
       Lampa.Storage.set(PLUGIN_ID + '_start_mode', 'ask');
       Lampa.Storage.set(PLUGIN_ID + '_best_position', 'default');
+      Lampa.Storage.set(PLUGIN_ID + '_show_watching_now', true);
+      Lampa.Storage.set(PLUGIN_ID + '_hide_watched', true);
       currentMode = 'ru';
       var blocks = getBlocksConfig();
       var defaultOrder = [];
@@ -1276,6 +1700,59 @@
         },
         onChange: function () {
           settingsDirty = true;
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
+        field: { name: 'Просмотры' }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_show_watching_now',
+          type: 'trigger',
+          default: true
+        },
+        field: {
+          name: 'Показывать ряд «Смотрю сейчас»',
+          description: 'Начатые фильмы и сериалы вверху главной до отметки «Просмотрено»'
+        },
+        onChange: function () {
+          settingsDirty = true;
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_hide_watched',
+          type: 'trigger',
+          default: true
+        },
+        field: {
+          name: 'Скрывать просмотренное с главной',
+          description: 'Убирать отмеченные кнопкой «Просмотрено» фильмы и сериалы'
+        },
+        onChange: function () {
+          settingsDirty = true;
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: {
+          name: PLUGIN_ID + '_watched_list_btn',
+          type: 'button'
+        },
+        field: {
+          name: 'Список просмотренного',
+          description: 'Посмотреть, вернуть на главную или очистить отмеченные'
+        },
+        onChange: function () {
+          openWatchedListSelect();
         }
       });
 
@@ -1406,6 +1883,7 @@
       patchMainScreen();
       setTimeout(addLeftMenuButton, 500);
       hookAppEvents();
+      hookPlaybackAndCardEvents();
 
       var sm = getStartMode();
       if (sm === 'ask') {
