@@ -2,8 +2,10 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
+  var PLUGIN_VER = 'v15';
   var currentMode = 'ru'; // 'ru' или 'standard'
   var isModalOpen = false;
+  var lastModalAt = 0;
 
   var GENRE_FANTASY = 14;
   var GENRE_ANIMATION = 16;
@@ -364,9 +366,12 @@
 
   function showModeModal() {
     try {
-      if (isModalOpen) return;
+      var now = Date.now();
+      if (isModalOpen || now - lastModalAt < 1500) return;
       if (!window.Lampa || !Lampa.Modal || typeof window.$ !== 'function') return;
+
       isModalOpen = true;
+      lastModalAt = now;
 
       var seconds = 5;
       var closed = false;
@@ -376,6 +381,7 @@
         '<div class="about">' +
           'Выберите режим главной страницы.<br>' +
           '<span class="ru-mode-countdown" style="opacity:0.75;">Автовыбор «Русское» через ' + seconds + ' сек...</span>' +
+          '<div style="opacity:0.4;font-size:0.8em;margin-top:0.5em;">' + PLUGIN_VER + '</div>' +
         '</div>'
       );
 
@@ -456,28 +462,28 @@
     }
   }
 
+  function tryShowOnResume() {
+    try {
+      var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+        ? Lampa.Activity.active()
+        : null;
+
+      if (!active || active.component === 'main') {
+        setTimeout(showModeModal, 300);
+      }
+    } catch (e) {}
+  }
+
   function hookAppResume() {
     try {
-      var hiddenAt = 0;
+      document.addEventListener('resume', tryShowOnResume, false);
+
       document.addEventListener('visibilitychange', function () {
-        try {
-          if (document.hidden) {
-            hiddenAt = Date.now();
-          } else if (hiddenAt > 0) {
-            var awayMs = Date.now() - hiddenAt;
-            hiddenAt = 0;
+        if (!document.hidden) tryShowOnResume();
+      });
 
-            if (awayMs > 2000) {
-              var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
-                ? Lampa.Activity.active()
-                : null;
-
-              if (!active || active.component === 'main') {
-                setTimeout(showModeModal, 300);
-              }
-            }
-          }
-        } catch (e) {}
+      window.addEventListener('pageshow', function (e) {
+        if (e && e.persisted) tryShowOnResume();
       });
     } catch (e) {}
   }
