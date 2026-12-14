@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v41';
+  var PLUGIN_VER = 'v42';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 8;
 
@@ -30,7 +30,6 @@
   var memWatchedMap = null;
   var cachedDay = '';
   var cachedRuBlocks = null;
-  var cachedRuRowsMap = null;
   var cachedWorldBlocks = null;
 
   var GENRE = {
@@ -769,25 +768,27 @@
                 }
               ];
 
-              if (isOurGrid) {
-                if (active.url === 'watching') {
-                  extraItems.push({
-                    title: 'Убрать из «Смотрю сейчас»',
-                    _ru_grid_action: 'remove_watching',
-                    _ru_card: card
-                  });
-                  extraItems.push({
-                    title: 'Открыть карточку фильма',
-                    _ru_grid_action: 'open_card',
-                    _ru_card: card
-                  });
-                } else if (active.url === 'watched') {
-                  extraItems.push({
-                    title: 'Убрать из «Просмотрено»',
-                    _ru_grid_action: 'remove_watched',
-                    _ru_card: card
-                  });
-                }
+              if (card.id) {
+                var watched = isCardWatched(card);
+                var watching = isCardWatching(card);
+                extraItems.push({
+                  title: watched ? 'Убрать из «Просмотрено»' : 'Отметить «Просмотрено»',
+                  _ru_grid_action: 'toggle_watched',
+                  _ru_card: card
+                });
+                extraItems.push({
+                  title: watching ? 'Убрать из «Смотрю сейчас»' : 'Добавить в «Смотрю сейчас»',
+                  _ru_grid_action: 'toggle_watching',
+                  _ru_card: card
+                });
+              }
+
+              if (isOurGrid && active.url === 'watching') {
+                extraItems.push({
+                  title: 'Открыть карточку фильма',
+                  _ru_grid_action: 'open_card',
+                  _ru_card: card
+                });
               }
 
               var baseTitle = params.title || getCardTitle(card);
@@ -805,16 +806,14 @@
                   if (item && item._ru_grid_action) {
                     if (item._ru_grid_action === 'search_torrents') {
                       openTorrentSearchForCard(item._ru_card);
-                    } else if (item._ru_grid_action === 'remove_watching') {
-                      removeFromWatching(item._ru_card);
+                    } else if (item._ru_grid_action === 'toggle_watched') {
+                      toggleWatched(item._ru_card);
                       settingsDirty = true;
-                      if (Lampa.Noty) Lampa.Noty.show('Убрано из «Смотрю сейчас»');
-                      refreshCurrentGrid(active);
-                    } else if (item._ru_grid_action === 'remove_watched') {
-                      removeFromWatched(item._ru_card);
+                      if (isOurGrid) refreshCurrentGrid(active);
+                    } else if (item._ru_grid_action === 'toggle_watching') {
+                      toggleWatching(item._ru_card);
                       settingsDirty = true;
-                      if (Lampa.Noty) Lampa.Noty.show('Убрано из «Просмотрено»');
-                      refreshCurrentGrid(active);
+                      if (isOurGrid) refreshCurrentGrid(active);
                     } else if (item._ru_grid_action === 'open_card') {
                       openCardFullForced(item._ru_card);
                     }
@@ -872,7 +871,7 @@
     }
   }
 
-  // --- Конфигурация блоков и рядов (Наше кино + Мир) ---
+  // --- Унифицированная конфигурация блоков и рядов (Наше кино + Мир) ---
 
   function makeRow(id, title, media, opts) {
     var dateField = media === 'tv' ? 'first_air_date' : 'primary_release_date';
@@ -890,7 +889,8 @@
       title: title,
       endpoint: 'discover/' + media + '?' + q.join('&'),
       isBest: !!opts.best,
-      excludeRu: !!opts.world
+      excludeRu: !!opts.world,
+      isWorldAnimation: !!(opts.world && opts.isAnimation)
     };
   }
 
@@ -899,10 +899,69 @@
     if (cachedDay !== today) {
       cachedDay = today;
       cachedRuBlocks = null;
-      cachedRuRowsMap = null;
       cachedWorldBlocks = null;
     }
     return today;
+  }
+
+  function buildUnifiedGenreRows(cfg) {
+    var today = cfg.today;
+    var recent = cfg.recent;
+    var bestFrom = cfg.bestFrom;
+    var tvJunk = '99,10763,10764,10767,' + GENRE.ANIMATION;
+    var movieJunk = '99,' + GENRE.ANIMATION;
+
+    function mPair(id, titleNew, titleBest, genres, votesNew, votesBest) {
+      return [
+        makeRow(cfg.prefix + '_m_' + id, titleNew, 'movie', {
+          world: cfg.world, genres: genres, dateGte: recent, dateLte: today,
+          without: movieJunk, votes: votesNew || cfg.mVotesNew
+        }),
+        makeRow(cfg.prefix + '_m_' + id + '_best', titleBest, 'movie', {
+          world: cfg.world, genres: genres, dateGte: bestFrom, dateLte: today,
+          without: movieJunk, best: true, votes: votesBest || cfg.mVotesBest
+        })
+      ];
+    }
+
+    function tvPair(id, label, genres, votesNew, votesBest) {
+      return [
+        makeRow(cfg.prefix + '_tv_' + id, 'Сериалы: ' + label, 'tv', {
+          world: cfg.world, genres: genres, dateGte: recent, dateLte: today,
+          without: tvJunk, votes: votesNew || cfg.tvVotesNew
+        }),
+        makeRow(cfg.prefix + '_tv_' + id + '_best', 'Лучшие сериалы: ' + label, 'tv', {
+          world: cfg.world, genres: genres, dateGte: bestFrom, dateLte: today,
+          without: tvJunk, best: true, votes: votesBest || cfg.tvVotesBest
+        })
+      ];
+    }
+
+    var movieRows = []
+      .concat(mPair('scifi', 'Научная фантастика', 'Лучшая научная фантастика', GENRE.SCIFI))
+      .concat(mPair('fantasy', 'Фэнтези', 'Лучшее фэнтези', GENRE.FANTASY))
+      .concat(mPair('thriller', 'Триллеры', 'Лучшие триллеры', GENRE.THRILLER))
+      .concat(mPair('detective', 'Детективы', 'Лучшие детективы', GENRE.MYSTERY))
+      .concat(mPair('crime', 'Криминал', 'Лучший криминал', GENRE.CRIME))
+      .concat(mPair('action', 'Боевики и приключения', 'Лучшие боевики и приключения', GENRE.ACTION + '%7C' + GENRE.ADVENTURE))
+      .concat(mPair('comedy', 'Комедии', 'Лучшие комедии', GENRE.COMEDY))
+      .concat(mPair('drama', 'Драмы и мелодрамы', 'Лучшие драмы и мелодрамы', GENRE.DRAMA + '%7C' + GENRE.MELODRAMA))
+      .concat(mPair('horror', 'Ужасы', 'Лучшие ужасы', GENRE.HORROR))
+      .concat(mPair('history', 'Исторические и военные', 'Лучшие исторические и военные', GENRE.HISTORY + '%7C' + GENRE.WAR))
+      .concat(mPair('family', 'Семейные и детские', 'Лучшие семейные и детские', GENRE.FAMILY));
+
+    var tvDramaGenre = cfg.world ? GENRE.DRAMA : (GENRE.DRAMA + '%7C' + GENRE.SOAP);
+
+    var tvRows = []
+      .concat(tvPair('scifi', 'Фантастика и фэнтези', GENRE.TV_SCIFI_FANTASY))
+      .concat(tvPair('detective', 'Детективы', GENRE.MYSTERY))
+      .concat(tvPair('crime', 'Криминал и триллеры', GENRE.CRIME))
+      .concat(tvPair('action', 'Боевики и приключения', GENRE.TV_ACTION_ADV))
+      .concat(tvPair('comedy', 'Комедии', GENRE.COMEDY))
+      .concat(tvPair('drama', 'Драмы и мелодрамы', tvDramaGenre))
+      .concat(tvPair('history', 'Исторические и военные', GENRE.TV_WAR_POLITICS));
+
+    return { movieRows: movieRows, tvRows: tvRows };
   }
 
   function getRuBlocksConfig() {
@@ -910,81 +969,72 @@
     if (cachedRuBlocks) return cachedRuBlocks;
 
     var recentFrom3Y = (new Date().getFullYear() - 3) + '-01-01';
+    var y1992 = '1992-01-01';
     var tvJunk = '99,10763,10764,10767,' + GENRE.ANIMATION;
-    var tvMeloEx = '99,10763,10764,10767,16,80,9648,35,10759,10765';
     var movieJunk = '99,' + GENRE.ANIMATION;
     var soviet = 'with_origin_country=SU%7CRU&with_original_language=ru';
 
+    var genres = buildUnifiedGenreRows({
+      prefix: 'ru',
+      world: false,
+      today: today,
+      recent: recentFrom3Y,
+      bestFrom: y1992,
+      mVotesNew: 2,
+      mVotesBest: 10,
+      tvVotesNew: 2,
+      tvVotesBest: 8
+    });
+
     cachedRuBlocks = [
       {
-        id: 'series',
-        title: 'Сериалы',
+        id: 'ru_new',
+        group: 'main',
+        title: 'Новинки (за 3 года)',
         rows: [
-          makeRow('series_new', 'Сериалы', 'tv', { dateLte: today, without: tvJunk, votes: 3 }),
-          makeRow('series_best', 'Лучшие сериалы', 'tv', { dateGte: recentFrom3Y, dateLte: today, without: tvJunk, best: true, votes: 10 }),
-          makeRow('series_detective', 'Сериалы-детективы', 'tv', { genres: GENRE.MYSTERY + '%7C' + GENRE.CRIME, dateLte: today, without: tvJunk, votes: 2 }),
-          makeRow('series_detective_best', 'Лучшие сериалы-детективы', 'tv', { genres: GENRE.MYSTERY + '%7C' + GENRE.CRIME, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, best: true, votes: 5 }),
-          makeRow('series_melo', 'Сериалы-мелодрамы', 'tv', { genres: GENRE.DRAMA + '%7C' + GENRE.SOAP, dateLte: today, without: tvMeloEx, votes: 2 }),
-          makeRow('series_melo_best', 'Лучшие сериалы-мелодрамы', 'tv', { genres: GENRE.DRAMA + '%7C' + GENRE.SOAP, dateGte: recentFrom3Y, dateLte: today, without: tvMeloEx, best: true, votes: 5 }),
-          makeRow('series_comedy', 'Сериалы-комедии', 'tv', { genres: GENRE.COMEDY, dateLte: today, without: tvJunk, votes: 2 }),
-          makeRow('series_comedy_best', 'Лучшие сериалы-комедии', 'tv', { genres: GENRE.COMEDY, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, best: true, votes: 5 }),
-          makeRow('series_history', 'Исторические и военные сериалы', 'tv', { genres: GENRE.TV_WAR_POLITICS, dateLte: today, without: tvJunk, votes: 1 }),
-          makeRow('series_history_best', 'Лучшие исторические и военные сериалы', 'tv', { genres: GENRE.TV_WAR_POLITICS, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, best: true, votes: 2 }),
-          makeRow('series_scifi', 'Фантастические сериалы', 'tv', { genres: GENRE.TV_SCIFI_FANTASY, dateLte: today, without: tvJunk, votes: 2 }),
-          makeRow('series_scifi_best', 'Лучшие фантастические сериалы', 'tv', { genres: GENRE.TV_SCIFI_FANTASY, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, best: true, votes: 3 })
+          makeRow('ru_new_movies', 'Кино', 'movie', { dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: 3 }),
+          makeRow('ru_new_series', 'Сериалы', 'tv', { dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 3 }),
+          makeRow('ru_new_cartoons_m', 'Мультфильмы', 'movie', { genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 2 }),
+          makeRow('ru_new_cartoons_tv', 'Мультсериалы', 'tv', { genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 2 })
         ]
       },
       {
-        id: 'movies',
-        title: 'Фильмы',
+        id: 'ru_best1992',
+        group: 'main',
+        title: 'Лучшее с 1992 года',
         rows: [
-          makeRow('movies_new', 'Фильмы', 'movie', { dateLte: today, without: movieJunk, votes: 3 }),
-          makeRow('movies_best', 'Лучшие фильмы', 'movie', { dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 10 }),
-          makeRow('movies_detective', 'Детективы', 'movie', { genres: GENRE.MYSTERY + '%7C' + GENRE.CRIME, dateLte: today, without: movieJunk, votes: 2 }),
-          makeRow('movies_detective_best', 'Лучшие детективы', 'movie', { genres: GENRE.MYSTERY + '%7C' + GENRE.CRIME, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 5 }),
-          makeRow('movies_melo', 'Мелодрамы', 'movie', { genres: GENRE.MELODRAMA, dateLte: today, without: movieJunk, votes: 2 }),
-          makeRow('movies_melo_best', 'Лучшие мелодрамы', 'movie', { genres: GENRE.MELODRAMA, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 5 }),
-          makeRow('movies_comedy', 'Комедии', 'movie', { genres: GENRE.COMEDY, dateLte: today, without: movieJunk, votes: 3 }),
-          makeRow('movies_comedy_best', 'Лучшие комедии', 'movie', { genres: GENRE.COMEDY, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 5 }),
-          makeRow('movies_history', 'Исторические и военные фильмы', 'movie', { genres: GENRE.HISTORY + '%7C' + GENRE.WAR, dateLte: today, without: movieJunk, votes: 2 }),
-          makeRow('movies_history_best', 'Лучшие исторические и военные фильмы', 'movie', { genres: GENRE.HISTORY + '%7C' + GENRE.WAR, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 5 }),
-          makeRow('movies_scifi', 'Фантастические фильмы', 'movie', { genres: GENRE.SCIFI + '%7C' + GENRE.FANTASY, dateLte: today, without: movieJunk, votes: 2 }),
-          makeRow('movies_scifi_best', 'Лучшие фантастические фильмы', 'movie', { genres: GENRE.SCIFI + '%7C' + GENRE.FANTASY, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, best: true, votes: 5 })
+          makeRow('ru_best_movies', 'Лучшее кино', 'movie', { dateGte: y1992, dateLte: today, without: movieJunk, best: true, votes: 20 }),
+          makeRow('ru_best_series', 'Лучшие сериалы', 'tv', { dateGte: y1992, dateLte: today, without: tvJunk, best: true, votes: 15 }),
+          makeRow('ru_best_cartoons_m', 'Лучшие мультфильмы', 'movie', { genres: GENRE.ANIMATION, dateGte: y1992, dateLte: today, best: true, votes: 10 }),
+          makeRow('ru_best_cartoons_tv', 'Лучшие мультсериалы', 'tv', { genres: GENRE.ANIMATION, dateGte: y1992, dateLte: today, best: true, votes: 5 })
         ]
       },
       {
-        id: 'cartoons_tv',
-        title: 'Мультсериалы',
+        id: 'ru_soviet',
+        group: 'soviet',
+        inMain: true,
+        title: 'Советское (до 1991)',
         rows: [
-          makeRow('cartoons_tv_new', 'Мультсериалы', 'tv', { genres: GENRE.ANIMATION, dateLte: today, votes: 2 }),
-          makeRow('cartoons_tv_best', 'Лучшие мультсериалы', 'tv', { genres: GENRE.ANIMATION, dateLte: today, best: true, votes: 5 })
-        ]
-      },
-      {
-        id: 'cartoons_movie',
-        title: 'Мультфильмы',
-        rows: [
-          makeRow('cartoons_movie_new', 'Мультфильмы', 'movie', { genres: GENRE.ANIMATION, dateLte: today, votes: 2 }),
-          makeRow('cartoons_movie_best', 'Лучшие мультфильмы', 'movie', { genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, best: true, votes: 5 })
-        ]
-      },
-      {
-        id: 'kids',
-        title: 'Детские фильмы',
-        rows: [
-          makeRow('kids_best', 'Детские фильмы', 'movie', { genres: GENRE.FAMILY, dateLte: today, without: movieJunk, best: true, votes: 5 })
-        ]
-      },
-      {
-        id: 'soviet',
-        title: 'Советское',
-        rows: [
-          makeRow('soviet_series', 'Советские сериалы', 'tv', { country: soviet, dateLte: '1991-12-31', without: tvJunk, best: true, votes: 5 }),
           makeRow('soviet_movies', 'Советские фильмы', 'movie', { country: soviet, dateLte: '1991-12-31', without: movieJunk, best: true, votes: 20 }),
-          makeRow('soviet_cartoons_tv', 'Советские мультсериалы', 'tv', { country: soviet, genres: GENRE.ANIMATION, dateLte: '1991-12-31', best: true, votes: 3 }),
+          makeRow('soviet_series', 'Советские сериалы', 'tv', { country: soviet, dateLte: '1991-12-31', without: tvJunk, best: true, votes: 5 }),
           makeRow('soviet_cartoons_movie', 'Советские мультфильмы', 'movie', { country: soviet, genres: GENRE.ANIMATION, dateLte: '1991-12-31', best: true, votes: 10 }),
+          makeRow('soviet_cartoons_tv', 'Советские мультсериалы', 'tv', { country: soviet, genres: GENRE.ANIMATION, dateLte: '1991-12-31', best: true, votes: 3 }),
           makeRow('soviet_kids', 'Советские детские фильмы', 'movie', { country: soviet, genres: GENRE.FAMILY, dateLte: '1991-12-31', without: movieJunk, best: true, votes: 10 })
         ]
+      },
+      {
+        id: 'ru_genres_movie',
+        group: 'movies',
+        isGenreBlock: true,
+        title: 'Фильмы по жанрам',
+        rows: genres.movieRows
+      },
+      {
+        id: 'ru_genres_tv',
+        group: 'tv',
+        isGenreBlock: true,
+        title: 'Сериалы по жанрам',
+        rows: genres.tvRows
       }
     ];
 
@@ -1000,39 +1050,17 @@
     var tvJunk = '99,10763,10764,10767,' + GENRE.ANIMATION;
     var movieJunk = '99,' + GENRE.ANIMATION;
 
-    function wMoviePair(id, titleNew, titleBest, genres) {
-      return [
-        makeRow('w_m_' + id, titleNew, 'movie', { world: true, genres: genres, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: 40 }),
-        makeRow('w_m_' + id + '_best', titleBest, 'movie', { world: true, genres: genres, dateGte: y2000, dateLte: today, without: movieJunk, best: true, votes: 250 })
-      ];
-    }
-
-    function wTvPair(id, label, genres) {
-      return [
-        makeRow('w_tv_' + id, 'Сериалы: ' + label, 'tv', { world: true, genres: genres, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 20 }),
-        makeRow('w_tv_' + id + '_best', 'Лучшие сериалы: ' + label, 'tv', { world: true, genres: genres, dateGte: y2000, dateLte: today, without: tvJunk, best: true, votes: 100 })
-      ];
-    }
-
-    var movieGenreRows = []
-      .concat(wMoviePair('scifi', 'Научная фантастика', 'Лучшая научная фантастика', GENRE.SCIFI))
-      .concat(wMoviePair('fantasy', 'Фэнтези', 'Лучшее фэнтези', GENRE.FANTASY))
-      .concat(wMoviePair('thriller', 'Триллеры', 'Лучшие триллеры', GENRE.THRILLER))
-      .concat(wMoviePair('detective', 'Детективы', 'Лучшие детективы', GENRE.MYSTERY))
-      .concat(wMoviePair('action', 'Боевики и приключения', 'Лучшие боевики и приключения', GENRE.ACTION + '%7C' + GENRE.ADVENTURE))
-      .concat(wMoviePair('comedy', 'Комедии', 'Лучшие комедии', GENRE.COMEDY))
-      .concat(wMoviePair('drama', 'Драмы и мелодрамы', 'Лучшие драмы и мелодрамы', GENRE.DRAMA + '%7C' + GENRE.MELODRAMA))
-      .concat(wMoviePair('horror', 'Ужасы', 'Лучшие ужасы', GENRE.HORROR))
-      .concat(wMoviePair('history', 'Исторические и военные', 'Лучшие исторические и военные', GENRE.HISTORY + '%7C' + GENRE.WAR));
-
-    var tvGenreRows = []
-      .concat(wTvPair('scifi', 'Фантастика и фэнтези', GENRE.TV_SCIFI_FANTASY))
-      .concat(wTvPair('detective', 'Детективы', GENRE.MYSTERY))
-      .concat(wTvPair('crime', 'Криминал и триллеры', GENRE.CRIME))
-      .concat(wTvPair('action', 'Боевики и приключения', GENRE.TV_ACTION_ADV))
-      .concat(wTvPair('comedy', 'Комедии', GENRE.COMEDY))
-      .concat(wTvPair('drama', 'Драмы', GENRE.DRAMA))
-      .concat(wTvPair('history', 'Исторические и военные', GENRE.TV_WAR_POLITICS));
+    var genres = buildUnifiedGenreRows({
+      prefix: 'w',
+      world: true,
+      today: today,
+      recent: recentFrom3Y,
+      bestFrom: y2000,
+      mVotesNew: 40,
+      mVotesBest: 250,
+      tvVotesNew: 20,
+      tvVotesBest: 100
+    });
 
     cachedWorldBlocks = [
       {
@@ -1042,8 +1070,8 @@
         rows: [
           makeRow('w_new_movies', 'Кино', 'movie', { world: true, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: 50 }),
           makeRow('w_new_series', 'Сериалы', 'tv', { world: true, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 25 }),
-          makeRow('w_new_cartoons_m', 'Мультфильмы', 'movie', { world: true, genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 30 }),
-          makeRow('w_new_cartoons_tv', 'Мультсериалы', 'tv', { world: true, genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 15 })
+          makeRow('w_new_cartoons_m', 'Мультфильмы', 'movie', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 30 }),
+          makeRow('w_new_cartoons_tv', 'Мультсериалы', 'tv', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: recentFrom3Y, dateLte: today, votes: 15 })
         ]
       },
       {
@@ -1053,8 +1081,8 @@
         rows: [
           makeRow('w_best_movies', 'Лучшее кино', 'movie', { world: true, dateGte: y2000, dateLte: today, without: movieJunk, best: true, votes: 400 }),
           makeRow('w_best_series', 'Лучшие сериалы', 'tv', { world: true, dateGte: y2000, dateLte: today, without: tvJunk, best: true, votes: 150 }),
-          makeRow('w_best_cartoons_m', 'Лучшие мультфильмы', 'movie', { world: true, genres: GENRE.ANIMATION, dateGte: y2000, dateLte: today, best: true, votes: 200 }),
-          makeRow('w_best_cartoons_tv', 'Лучшие мультсериалы', 'tv', { world: true, genres: GENRE.ANIMATION, dateGte: y2000, dateLte: today, best: true, votes: 100 })
+          makeRow('w_best_cartoons_m', 'Лучшие мультфильмы', 'movie', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: y2000, dateLte: today, best: true, votes: 200 }),
+          makeRow('w_best_cartoons_tv', 'Лучшие мультсериалы', 'tv', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: y2000, dateLte: today, best: true, votes: 100 })
         ]
       },
       {
@@ -1065,7 +1093,8 @@
         rows: [
           makeRow('w_classic_movies', 'Классика кино (1960–1999)', 'movie', { world: true, dateGte: '1960-01-01', dateLte: '1999-12-31', without: movieJunk, best: true, votes: 300 }),
           makeRow('w_classic_series', 'Классические сериалы (1960–1999)', 'tv', { world: true, dateGte: '1960-01-01', dateLte: '1999-12-31', without: tvJunk, best: true, votes: 50 }),
-          makeRow('w_classic_cartoons', 'Классические мультфильмы (1960–1999)', 'movie', { world: true, genres: GENRE.ANIMATION, dateGte: '1960-01-01', dateLte: '1999-12-31', best: true, votes: 150 })
+          makeRow('w_classic_cartoons', 'Классические мультфильмы (1960–1999)', 'movie', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: '1960-01-01', dateLte: '1999-12-31', best: true, votes: 150 }),
+          makeRow('w_classic_cartoons_tv', 'Классические мультсериалы (1960–1999)', 'tv', { world: true, isAnimation: true, genres: GENRE.ANIMATION, dateGte: '1960-01-01', dateLte: '1999-12-31', best: true, votes: 50 })
         ]
       },
       {
@@ -1073,55 +1102,58 @@
         group: 'movies',
         isGenreBlock: true,
         title: 'Фильмы по жанрам',
-        rows: movieGenreRows
+        rows: genres.movieRows
       },
       {
         id: 'w_genres_tv',
         group: 'tv',
         isGenreBlock: true,
         title: 'Сериалы по жанрам',
-        rows: tvGenreRows
+        rows: genres.tvRows
       }
     ];
 
     return cachedWorldBlocks;
   }
 
-  function getRuRowsMap() {
-    var blocks = getRuBlocksConfig();
-    if (cachedRuRowsMap) return cachedRuRowsMap;
+  // --- Порядок рядов для главных страниц («Наше кино» и «Мир») ---
 
+  function getMainRowsMap(scope) {
+    var blocks = scope === 'world' ? getWorldBlocksConfig() : getRuBlocksConfig();
     var map = {};
     var defaultOrder = [];
+
     for (var i = 0; i < blocks.length; i++) {
       var block = blocks[i];
+      if (block.group !== 'main' && !block.inMain) continue;
       for (var j = 0; j < block.rows.length; j++) {
         var row = block.rows[j];
         map[row.id] = {
           row: row,
           blockId: block.id,
           blockTitle: block.title,
-          isBest: row.title.indexOf('Лучшие') === 0
+          isBest: !!row.isBest
         };
         defaultOrder.push(row.id);
       }
     }
-
-    cachedRuRowsMap = { map: map, defaultOrder: defaultOrder };
-    return cachedRuRowsMap;
+    return { map: map, defaultOrder: defaultOrder };
   }
 
-  function getSavedRowOrder() {
-    var data = getRuRowsMap();
+  function getOrderStorageKey(scope) {
+    return PLUGIN_ID + '_order_' + scope;
+  }
+
+  function getSavedMainOrder(scope) {
+    var data = getMainRowsMap(scope);
     var map = data.map;
     var defaultOrder = data.defaultOrder;
     var saved = null;
 
     try {
-      saved = Lampa.Storage.get(PLUGIN_ID + '_row_order', null);
+      saved = Lampa.Storage.get(getOrderStorageKey(scope), null);
       if (typeof saved === 'string') saved = JSON.parse(saved);
     } catch (e) {
-      logWarn('getSavedRowOrder', e);
       saved = null;
     }
 
@@ -1146,59 +1178,11 @@
     return result;
   }
 
-  function applyBestPosition(order, map, mode) {
-    if (mode === 'default') return order.slice();
-
-    if (mode === 'global_end' || mode === 'global_start') {
-      var allRegular = [];
-      var allBest = [];
-      for (var g = 0; g < order.length; g++) {
-        var gId = order[g];
-        if (map[gId] && map[gId].isBest) allBest.push(gId);
-        else allRegular.push(gId);
-      }
-      return mode === 'global_start' ? allBest.concat(allRegular) : allRegular.concat(allBest);
-    }
-
-    var result = order.slice();
-    var blockIndices = {};
-    for (var i = 0; i < result.length; i++) {
-      var entry = map[result[i]];
-      if (!entry) continue;
-      if (!blockIndices[entry.blockId]) blockIndices[entry.blockId] = [];
-      blockIndices[entry.blockId].push(i);
-    }
-
-    for (var blockId in blockIndices) {
-      if (!blockIndices.hasOwnProperty(blockId)) continue;
-      var indices = blockIndices[blockId];
-      var regular = [];
-      var best = [];
-
-      for (var j = 0; j < indices.length; j++) {
-        var rowId = result[indices[j]];
-        if (map[rowId] && map[rowId].isBest) best.push(rowId);
-        else regular.push(rowId);
-      }
-
-      var combined = mode === 'section_start' ? best.concat(regular) : regular.concat(best);
-      for (var k = 0; k < indices.length; k++) {
-        result[indices[k]] = combined[k];
-      }
-    }
-    return result;
-  }
-
-  function getEffectiveRuRowOrder() {
-    var data = getRuRowsMap();
-    return applyBestPosition(getSavedRowOrder(), data.map, getBestPosition());
-  }
-
-  function saveRowOrder(order) {
+  function saveMainOrder(scope, order) {
     try {
-      Lampa.Storage.set(PLUGIN_ID + '_row_order', order);
+      Lampa.Storage.set(getOrderStorageKey(scope), order);
     } catch (e) {
-      logWarn('saveRowOrder', e);
+      logWarn('saveMainOrder', e);
     }
   }
 
@@ -1228,9 +1212,15 @@
     return withPoster.length ? withPoster : base;
   }
 
-  function postProcessResults(results, screenSeen) {
+  function postProcessResults(results, screenSeen, isWorldAnimation) {
     if (!Array.isArray(results)) return [];
     var out = results;
+
+    if (isWorldAnimation && getBool('exclude_anime', true)) {
+      out = out.filter(function (item) {
+        return item && item.original_language !== 'ja';
+      });
+    }
 
     if (getBool('hide_watched', true)) {
       var watchedMap = getWatchedMap();
@@ -1252,7 +1242,6 @@
           skipped.push(out[i]);
         }
       }
-      // Мягкий антидубль: не оставляем ряд полупустым (минимум 10 карточек, если они есть)
       if (unique.length < 10 && skipped.length > 0) {
         var need = Math.min(10 - unique.length, skipped.length);
         unique = unique.concat(skipped.slice(0, need));
@@ -1299,7 +1288,7 @@
             title: task.title,
             url: task.endpoint,
             source: 'tmdb',
-            results: postProcessResults(cleaned, task.screenSeen),
+            results: postProcessResults(cleaned, task.screenSeen, task.isWorldAnimation),
             page: json.page || 1,
             total_pages: json.total_pages || 1
           });
@@ -1322,7 +1311,7 @@
           title: row.title,
           url: row.endpoint,
           source: 'tmdb',
-          results: postProcessResults(cached.results.slice(), screenSeen),
+          results: postProcessResults(cached.results.slice(), screenSeen, !!row.isWorldAnimation),
           page: 1,
           total_pages: cached.total_pages
         });
@@ -1333,6 +1322,7 @@
         title: row.title,
         endpoint: row.endpoint,
         excludeRu: !!row.excludeRu,
+        isWorldAnimation: !!row.isWorldAnimation,
         screenSeen: screenSeen,
         call: call
       });
@@ -1359,70 +1349,50 @@
     };
   }
 
-  function buildRuParts() {
-    var data = getRuRowsMap();
-    var map = data.map;
-    var order = getEffectiveRuRowOrder();
-    var screenSeen = {};
-    var parts = [];
-
-    if (getBool('show_watching_now', true) && getWatchingList().length > 0) {
-      parts.push(makeWatchingNowPart());
-    }
-
-    for (var i = 0; i < order.length; i++) {
-      var entry = map[order[i]];
-      if (!entry) continue;
-      if (!getBool('block_' + entry.blockId, true)) continue;
-      if (!getBool('row_' + entry.row.id, true)) continue;
-      parts.push(makeTmdbPart(entry.row, screenSeen));
-    }
-
-    if (!parts.length && data.defaultOrder.length) {
-      parts.push(makeTmdbPart(map[data.defaultOrder[0]].row, screenSeen));
-    }
-    return parts;
-  }
-
-  function buildWorldParts(subview) {
-    var blocks = getWorldBlocksConfig();
+  function buildPartsForScope(scope, subview) {
+    var blocks = scope === 'world' ? getWorldBlocksConfig() : getRuBlocksConfig();
     var bestPos = getBestPosition();
     var screenSeen = {};
     var parts = [];
 
-    if (subview === 'main' && getBool('show_watching_now', true) && getWatchingList().length > 0) {
-      parts.push(makeWatchingNowPart());
-    }
-
-    var rowList = [];
-    for (var i = 0; i < blocks.length; i++) {
-      var block = blocks[i];
-      var match = subview === 'main'
-        ? (block.group === 'main' || !!block.inMain)
-        : (block.group === subview);
-      if (!match) continue;
-      if (subview === 'main' && !getBool('block_' + block.id, true)) continue;
-
-      var blockRows = [];
-      for (var j = 0; j < block.rows.length; j++) {
-        var row = block.rows[j];
-        if (!getBool('row_' + row.id, true)) continue;
-        blockRows.push(row);
+    if (subview === 'main') {
+      if (getBool('show_watching_now', true) && getWatchingList().length > 0) {
+        parts.push(makeWatchingNowPart());
       }
 
-      if (block.isGenreBlock && (bestPos === 'section_end' || bestPos === 'section_start' || bestPos === 'global_end' || bestPos === 'global_start')) {
-        var reg = blockRows.filter(function (r) { return !r.isBest; });
-        var bst = blockRows.filter(function (r) { return r.isBest; });
-        blockRows = (bestPos === 'section_start' || bestPos === 'global_start')
-          ? bst.concat(reg)
-          : reg.concat(bst);
+      var data = getMainRowsMap(scope);
+      var order = getSavedMainOrder(scope);
+      for (var i = 0; i < order.length; i++) {
+        var entry = data.map[order[i]];
+        if (!entry) continue;
+        if (!getBool('block_' + entry.blockId, true)) continue;
+        if (!getBool('row_' + entry.row.id, true)) continue;
+        parts.push(makeTmdbPart(entry.row, screenSeen));
       }
+    } else {
+      for (var b = 0; b < blocks.length; b++) {
+        var block = blocks[b];
+        if (block.group !== subview) continue;
 
-      rowList = rowList.concat(blockRows);
-    }
+        var blockRows = [];
+        for (var j = 0; j < block.rows.length; j++) {
+          var row = block.rows[j];
+          if (!getBool('row_' + row.id, true)) continue;
+          blockRows.push(row);
+        }
 
-    for (var k = 0; k < rowList.length; k++) {
-      parts.push(makeTmdbPart(rowList[k], screenSeen));
+        if (block.isGenreBlock && bestPos !== 'default') {
+          var reg = blockRows.filter(function (r) { return !r.isBest; });
+          var bst = blockRows.filter(function (r) { return r.isBest; });
+          blockRows = (bestPos === 'section_start' || bestPos === 'global_start')
+            ? bst.concat(reg)
+            : reg.concat(bst);
+        }
+
+        for (var k = 0; k < blockRows.length; k++) {
+          parts.push(makeTmdbPart(blockRows[k], screenSeen));
+        }
+      }
     }
 
     if (!parts.length && blocks.length && blocks[0].rows.length) {
@@ -1432,12 +1402,18 @@
   }
 
   function getTitleForMode(mode) {
-    if (mode === 'ru') return 'Наше кино';
-    if (mode === 'world') return 'Мир';
-    if (mode === 'world_movies') return 'Мир: Фильмы (жанры)';
-    if (mode === 'world_tv') return 'Мир: Сериалы (жанры)';
-    if (mode === 'world_classic') return 'Мировая классика';
-    return 'Главная';
+    var titles = {
+      'ru': 'Наше кино',
+      'ru_movies': 'Наше кино: Фильмы (жанры)',
+      'ru_tv': 'Наше кино: Сериалы (жанры)',
+      'ru_soviet': 'Советское кино',
+      'world': 'Мир',
+      'world_movies': 'Мир: Фильмы (жанры)',
+      'world_tv': 'Мир: Сериалы (жанры)',
+      'world_classic': 'Мировая классика',
+      'standard': 'Главная'
+    };
+    return titles[mode] || 'Главная';
   }
 
   function reloadMain(mode, pushNew) {
@@ -1547,11 +1523,14 @@
 
         lastRenderedMode = mode;
         var parts;
-        if (mode === 'world') parts = buildWorldParts('main');
-        else if (mode === 'world_movies') parts = buildWorldParts('movies');
-        else if (mode === 'world_tv') parts = buildWorldParts('tv');
-        else if (mode === 'world_classic') parts = buildWorldParts('classic');
-        else parts = buildRuParts();
+        if (mode === 'ru_movies') parts = buildPartsForScope('ru', 'movies');
+        else if (mode === 'ru_tv') parts = buildPartsForScope('ru', 'tv');
+        else if (mode === 'ru_soviet') parts = buildPartsForScope('ru', 'soviet');
+        else if (mode === 'world') parts = buildPartsForScope('world', 'main');
+        else if (mode === 'world_movies') parts = buildPartsForScope('world', 'movies');
+        else if (mode === 'world_tv') parts = buildPartsForScope('world', 'tv');
+        else if (mode === 'world_classic') parts = buildPartsForScope('world', 'classic');
+        else parts = buildPartsForScope('ru', 'main');
 
         Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
@@ -1910,7 +1889,7 @@
     }
   }
 
-  // --- Боковое меню (включая подменю «Мир») ---
+  // --- Боковое меню (подменю «Наше кино» и «Мир») ---
 
   function backToController(controllerName) {
     try {
@@ -1926,6 +1905,33 @@
     backToController('settings_component');
   }
 
+  function openRuMenuSelect() {
+    try {
+      if (!window.Lampa || !Lampa.Select) {
+        reloadMain('ru', true);
+        return;
+      }
+
+      Lampa.Select.show({
+        title: 'Наше кино — выберите раздел',
+        _ru_custom_select: true,
+        items: [
+          { title: 'Наше кино (главная)', subtitle: 'Новинки, лучшее с 1992 г. и советское (13 рядов)', mode: 'ru', selected: true },
+          { title: 'Наше кино: Фильмы (жанры)', subtitle: '11 жанров — новые и лучшие с 1992 г.', mode: 'ru_movies' },
+          { title: 'Наше кино: Сериалы (жанры)', subtitle: '7 жанров — новые и лучшие с 1992 г.', mode: 'ru_tv' },
+          { title: 'Советское кино (до 1991)', subtitle: 'Фильмы, сериалы, мультфильмы и детское', mode: 'ru_soviet' }
+        ],
+        onSelect: function (item) {
+          if (item && item.mode) reloadMain(item.mode, true);
+        },
+        onBack: function () { backToController('menu'); }
+      });
+    } catch (e) {
+      logWarn('openRuMenuSelect', e);
+      reloadMain('ru', true);
+    }
+  }
+
   function openWorldMenuSelect() {
     try {
       if (!window.Lampa || !Lampa.Select) {
@@ -1937,19 +1943,16 @@
         title: 'Мир — выберите раздел',
         _ru_custom_select: true,
         items: [
-          { title: 'Мир (главная)', subtitle: 'Новинки, лучшее с 2000 г. и классика (11 рядов)', mode: 'world', selected: true },
-          { title: 'Мир: Фильмы (жанры)', subtitle: '9 жанров фильмов — новые и лучшие с 2000 г.', mode: 'world_movies' },
-          { title: 'Мир: Сериалы (жанры)', subtitle: '7 жанров сериалов — новые и лучшие с 2000 г.', mode: 'world_tv' },
-          { title: 'Мировая классика (1960–1999)', subtitle: 'Классические фильмы, сериалы и мультфильмы', mode: 'world_classic' }
+          { title: 'Мир (главная)', subtitle: 'Новинки, лучшее с 2000 г. и классика (12 рядов)', mode: 'world', selected: true },
+          { title: 'Мир: Фильмы (жанры)', subtitle: '11 жанров — новые и лучшие с 2000 г.', mode: 'world_movies' },
+          { title: 'Мир: Сериалы (жанры)', subtitle: '7 жанров — новые и лучшие с 2000 г.', mode: 'world_tv' },
+          { title: 'Мировая классика (1960–1999)', subtitle: 'Фильмы, сериалы, мультфильмы и мультсериалы', mode: 'world_classic' },
+          { title: 'Стандартная главная Lampa', subtitle: 'Оригинальная витрина Lampa без фильтров', mode: 'standard' }
         ],
         onSelect: function (item) {
-          if (item && item.mode) {
-            reloadMain(item.mode, true);
-          }
+          if (item && item.mode) reloadMain(item.mode, true);
         },
-        onBack: function () {
-          backToController('menu');
-        }
+        onBack: function () { backToController('menu'); }
       });
     } catch (e) {
       logWarn('openWorldMenuSelect', e);
@@ -1989,10 +1992,7 @@
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
         '<polyline points="20 6 9 17 4 12"/></svg>';
 
-      addMenuItem($menuList, PLUGIN_ID, 'Наше кино', icoMain, function () {
-        reloadMain('ru', true);
-      });
-
+      addMenuItem($menuList, PLUGIN_ID, 'Наше кино', icoMain, openRuMenuSelect);
       addMenuItem($menuList, PLUGIN_ID + '_menu_world', 'Мир', icoWorld, openWorldMenuSelect);
 
       addMenuItem($menuList, PLUGIN_ID + '_menu_watching', 'Смотрю сейчас', icoWatching, function () {
@@ -2156,10 +2156,10 @@
     }
   }
 
-  function getActiveRuRowIds() {
-    var data = getRuRowsMap();
+  function getActiveMainRowIds(scope) {
+    var data = getMainRowsMap(scope);
     var map = data.map;
-    var fullOrder = getEffectiveRuRowOrder();
+    var fullOrder = getSavedMainOrder(scope);
     var activeIds = [];
     for (var i = 0; i < fullOrder.length; i++) {
       var id = fullOrder[i];
@@ -2171,9 +2171,9 @@
     return activeIds;
   }
 
-  function moveRowInOrder(rowId, action) {
-    var fullOrder = getEffectiveRuRowOrder();
-    var activeIds = getActiveRuRowIds();
+  function moveRowInOrder(scope, rowId, action) {
+    var fullOrder = getSavedMainOrder(scope);
+    var activeIds = getActiveMainRowIds(scope);
     var idx = activeIds.indexOf(rowId);
     if (idx === -1) return { pos: 1, total: activeIds.length };
 
@@ -2187,13 +2187,13 @@
       activeIds.splice(idx, 1);
       activeIds.splice(newIdx, 0, rowId);
       var hiddenIds = fullOrder.filter(function (id) { return activeIds.indexOf(id) === -1; });
-      saveRowOrder(activeIds.concat(hiddenIds));
+      saveMainOrder(scope, activeIds.concat(hiddenIds));
       settingsDirty = true;
     }
     return { pos: newIdx + 1, total: activeIds.length };
   }
 
-  function openRowMoveActions(rowId, rowTitle, pos, total, focusAction) {
+  function openRowMoveActions(scope, rowId, rowTitle, pos, total, focusAction) {
     try {
       if (!window.Lampa || !Lampa.Select) return;
       Lampa.Select.show({
@@ -2206,26 +2206,26 @@
           { title: 'В самый низ', action: 'bottom', selected: focusAction === 'bottom' }
         ],
         onSelect: function (item) {
-          var res = moveRowInOrder(rowId, item.action);
+          var res = moveRowInOrder(scope, rowId, item.action);
           if (item.action === 'up' || item.action === 'down') {
-            openRowMoveActions(rowId, rowTitle, res.pos, res.total, item.action);
+            openRowMoveActions(scope, rowId, rowTitle, res.pos, res.total, item.action);
           } else {
-            openRowOrderSelect(rowId);
+            openRowOrderSelect(scope, rowId);
           }
         },
-        onBack: function () { openRowOrderSelect(rowId); }
+        onBack: function () { openRowOrderSelect(scope, rowId); }
       });
     } catch (e) {
       logWarn('openRowMoveActions', e);
-      openRowOrderSelect(rowId);
+      openRowOrderSelect(scope, rowId);
     }
   }
 
-  function openRowOrderSelect(focusRowId) {
+  function openRowOrderSelect(scope, focusRowId) {
     try {
       if (!window.Lampa || !Lampa.Select) return;
-      var map = getRuRowsMap().map;
-      var activeIds = getActiveRuRowIds();
+      var map = getMainRowsMap(scope).map;
+      var activeIds = getActiveMainRowIds(scope);
       var items = [];
 
       for (var i = 0; i < activeIds.length; i++) {
@@ -2250,11 +2250,11 @@
 
       var total = items.length;
       Lampa.Select.show({
-        title: 'Порядок рядов «Наше кино»',
+        title: 'Порядок рядов: ' + (scope === 'world' ? 'Мир' : 'Наше кино'),
         _ru_custom_select: true,
         items: items,
         onSelect: function (item) {
-          openRowMoveActions(item.rowId, item.rowTitle, item.pos, total, null);
+          openRowMoveActions(scope, item.rowId, item.rowTitle, item.pos, total, null);
         },
         onBack: backToSettings
       });
@@ -2271,21 +2271,19 @@
       Lampa.Storage.set(PLUGIN_ID + '_show_watching_now', true);
       Lampa.Storage.set(PLUGIN_ID + '_hide_watched', true);
       Lampa.Storage.set(PLUGIN_ID + '_hide_duplicates', false);
+      Lampa.Storage.set(PLUGIN_ID + '_exclude_anime', true);
       currentMode = 'ru';
 
-      var ruBlocks = getRuBlocksConfig();
-      var allBlocks = ruBlocks.concat(getWorldBlocksConfig());
-      var ruDefaultOrder = [];
+      var allBlocks = getRuBlocksConfig().concat(getWorldBlocksConfig());
       for (var i = 0; i < allBlocks.length; i++) {
         var b = allBlocks[i];
         Lampa.Storage.set(PLUGIN_ID + '_block_' + b.id, true);
         for (var j = 0; j < b.rows.length; j++) {
-          var rowId = b.rows[j].id;
-          Lampa.Storage.set(PLUGIN_ID + '_row_' + rowId, true);
-          if (i < ruBlocks.length) ruDefaultOrder.push(rowId);
+          Lampa.Storage.set(PLUGIN_ID + '_row_' + b.rows[j].id, true);
         }
       }
-      saveRowOrder(ruDefaultOrder);
+      saveMainOrder('ru', getMainRowsMap('ru').defaultOrder);
+      saveMainOrder('world', getMainRowsMap('world').defaultOrder);
       responseCache = {};
       settingsDirty = true;
 
@@ -2344,8 +2342,8 @@
           default: 'default'
         },
         field: {
-          name: 'Расположение «Лучших»',
-          description: 'Где показывать подборки «Лучшие…» относительно остальных'
+          name: 'Расположение «Лучших» в жанрах',
+          description: 'Где показывать подборки «Лучшие…» относительно новинок'
         },
         onChange: function () { settingsDirty = true; }
       });
@@ -2356,6 +2354,16 @@
         field: {
           name: 'Скрывать дубли между рядами',
           description: 'Мягкий антидубль: убирает повторы, оставляя минимум 10 карточек в ряду'
+        },
+        onChange: function () { settingsDirty = true; }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_exclude_anime', type: 'trigger', default: true },
+        field: {
+          name: 'Исключать аниме из мультфильмов «Мир»',
+          description: 'Убирает японское аниме из мировых мультфильмов и мультсериалов'
         },
         onChange: function () { settingsDirty = true; }
       });
@@ -2419,11 +2427,14 @@
         component: PLUGIN_ID,
         param: { name: PLUGIN_ID + '_ru_blocks_btn', type: 'button' },
         field: {
-          name: 'Категории «Наше кино»',
-          description: 'Включить или скрыть целые разделы (Сериалы, Фильмы, Советское...)'
+          name: 'Категории главной «Наше кино»',
+          description: 'Включить или скрыть Новинки, Лучшее с 1992 г. или Советское'
         },
         onChange: function () {
-          openBlocksToggleSelect('Категории «Наше кино»', getRuBlocksConfig(), null);
+          var mainRuBlocks = getRuBlocksConfig().filter(function (b) {
+            return b.group === 'main' || !!b.inMain;
+          });
+          openBlocksToggleSelect('Категории главной «Наше кино»', mainRuBlocks, null);
         }
       });
 
@@ -2432,7 +2443,7 @@
         param: { name: PLUGIN_ID + '_ru_rows_btn', type: 'button' },
         field: {
           name: 'Тонкая настройка рядов «Наше кино»',
-          description: 'Включить или скрыть отдельные жанровые подборки'
+          description: 'Включить или скрыть отдельные жанры фильмов, сериалов и советского'
         },
         onChange: function () {
           openRowsByBlockPicker('Ряды «Наше кино»', getRuBlocksConfig());
@@ -2441,12 +2452,12 @@
 
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
-        param: { name: PLUGIN_ID + '_row_order_btn', type: 'button' },
+        param: { name: PLUGIN_ID + '_ru_order_btn', type: 'button' },
         field: {
-          name: 'Порядок рядов «Наше кино»',
-          description: 'Переместить любой ряд выше, ниже, на самый верх или в самый низ'
+          name: 'Порядок рядов главной «Наше кино»',
+          description: 'Переместить любой ряд главной выше, ниже, наверх или вниз'
         },
-        onChange: function () { openRowOrderSelect(null); }
+        onChange: function () { openRowOrderSelect('ru', null); }
       });
 
       Lampa.SettingsApi.addParam({
@@ -2480,6 +2491,16 @@
         onChange: function () {
           openRowsByBlockPicker('Ряды «Мир»', getWorldBlocksConfig());
         }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_world_order_btn', type: 'button' },
+        field: {
+          name: 'Порядок рядов главной «Мир»',
+          description: 'Переместить любой ряд главной выше, ниже, наверх или вниз'
+        },
+        onChange: function () { openRowOrderSelect('world', null); }
       });
 
       Lampa.SettingsApi.addParam({
