@@ -2,13 +2,13 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v38';
+  var PLUGIN_VER = 'v39';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
-  var PART_BATCH_SIZE = 6;
 
   var initialized = false;
   var currentMode = 'ru'; // 'ru', 'world', 'standard'
+  var pendingMode = null;
   var lastRenderedMode = null;
   var isModalOpen = false;
   var lastModalAt = 0;
@@ -532,7 +532,7 @@
         refreshCurrentGrid(active);
       } else if (!active || active.component === 'main') {
         settingsDirty = false;
-        reloadMain(currentMode);
+        reloadMain((active && active.ru_mode) || currentMode, false);
       }
     } catch (e) {
       logWarn('refreshActiveWatchingView', e);
@@ -1430,6 +1430,7 @@
   function reloadMain(mode, pushNew) {
     try {
       requestQueue = [];
+      pendingMode = mode;
       if (mode === 'ru' || mode === 'world' || mode === 'standard') {
         currentMode = mode;
       }
@@ -1475,7 +1476,7 @@
 
       if (!active || active.component === 'main') {
         settingsDirty = false;
-        var targetMode = active && active.ru_mode ? active.ru_mode : getTargetStartMode();
+        var targetMode = (active && active.ru_mode) ? active.ru_mode : getTargetStartMode();
         setTimeout(function () { reloadMain(targetMode, false); }, 150);
       }
     } catch (e) {
@@ -1489,12 +1490,15 @@
       if (sm !== 'ru' && sm !== 'world') return;
       if (lastRenderedMode === sm) return;
 
-      var now = Date.now();
-      if (now - lastAutoReloadAt < 1500) return;
-
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
         ? Lampa.Activity.active()
         : null;
+
+      if (active && active.ru_mode) return;
+      if (lastRenderedMode && lastRenderedMode !== 'standard') return;
+
+      var now = Date.now();
+      if (now - lastAutoReloadAt < 1500) return;
 
       if (!active || active.component === 'main') {
         lastAutoReloadAt = now;
@@ -1514,7 +1518,13 @@
 
       var originalMain = tmdb.main;
       tmdb.main = function (params, oncomplite, onerror) {
-        var explicitMode = params && params.ru_mode;
+        var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+          ? Lampa.Activity.active()
+          : null;
+
+        var explicitMode = (params && params.ru_mode) || pendingMode || (active && active.ru_mode);
+        pendingMode = null;
+
         var mode = explicitMode || (getStartMode() === 'ask' ? currentMode : getStartMode());
 
         if (mode === 'standard' && typeof originalMain === 'function') {
@@ -1530,7 +1540,7 @@
         else if (mode === 'world_classic') parts = buildWorldParts('classic');
         else parts = buildRuParts();
 
-        Lampa.Api.partNext(parts, PART_BATCH_SIZE, oncomplite, onerror);
+        Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
       };
     } catch (e) {
       logWarn('patchMainScreen', e);
