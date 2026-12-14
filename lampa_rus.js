@@ -2,9 +2,9 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v39';
+  var PLUGIN_VER = 'v40';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
-  var MAX_CONCURRENT = 4;
+  var MAX_CONCURRENT = 8;
 
   var initialized = false;
   var currentMode = 'ru'; // 'ru', 'world', 'standard'
@@ -1007,10 +1007,10 @@
       ];
     }
 
-    function wTvPair(id, titleNew, titleBest, genres) {
+    function wTvPair(id, label, genres) {
       return [
-        makeRow('w_tv_' + id, titleNew, 'tv', { world: true, genres: genres, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 20 }),
-        makeRow('w_tv_' + id + '_best', titleBest, 'tv', { world: true, genres: genres, dateGte: y2000, dateLte: today, without: tvJunk, best: true, votes: 100 })
+        makeRow('w_tv_' + id, 'Сериалы: ' + label, 'tv', { world: true, genres: genres, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 20 }),
+        makeRow('w_tv_' + id + '_best', 'Лучшие сериалы: ' + label, 'tv', { world: true, genres: genres, dateGte: y2000, dateLte: today, without: tvJunk, best: true, votes: 100 })
       ];
     }
 
@@ -1026,17 +1026,17 @@
       .concat(wMoviePair('history', 'Исторические и военные', 'Лучшие исторические и военные', GENRE.HISTORY + '%7C' + GENRE.WAR));
 
     var tvGenreRows = []
-      .concat(wTvPair('scifi', 'Фантастика и фэнтези', 'Лучшие фантастика и фэнтези', GENRE.TV_SCIFI_FANTASY))
-      .concat(wTvPair('detective', 'Триллеры и детективы', 'Лучшие триллеры и детективы', GENRE.MYSTERY + '%7C' + GENRE.CRIME))
-      .concat(wTvPair('action', 'Боевики и приключения', 'Лучшие боевики и приключения', GENRE.TV_ACTION_ADV))
-      .concat(wTvPair('comedy', 'Сериалы-комедии', 'Лучшие сериалы-комедии', GENRE.COMEDY))
-      .concat(wTvPair('drama', 'Сериалы-драмы', 'Лучшие сериалы-драмы', GENRE.DRAMA))
-      .concat(wTvPair('history', 'Исторические и военные', 'Лучшие исторические и военные', GENRE.TV_WAR_POLITICS));
+      .concat(wTvPair('scifi', 'Фантастика и фэнтези', GENRE.TV_SCIFI_FANTASY))
+      .concat(wTvPair('detective', 'Триллеры и детективы', GENRE.MYSTERY + '%7C' + GENRE.CRIME))
+      .concat(wTvPair('action', 'Боевики и приключения', GENRE.TV_ACTION_ADV))
+      .concat(wTvPair('comedy', 'Комедии', GENRE.COMEDY))
+      .concat(wTvPair('drama', 'Драмы', GENRE.DRAMA))
+      .concat(wTvPair('history', 'Исторические и военные', GENRE.TV_WAR_POLITICS));
 
     cachedWorldBlocks = [
       {
         id: 'w_new',
-        group: 'new',
+        group: 'main',
         title: 'Новинки (за 3 года)',
         rows: [
           makeRow('w_new_movies', 'Кино', 'movie', { world: true, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: 50 }),
@@ -1047,7 +1047,7 @@
       },
       {
         id: 'w_best2000',
-        group: 'new',
+        group: 'main',
         title: 'Лучшее с 2000 года',
         rows: [
           makeRow('w_best_movies', 'Лучшее кино', 'movie', { world: true, dateGte: y2000, dateLte: today, without: movieJunk, best: true, votes: 400 }),
@@ -1057,28 +1057,29 @@
         ]
       },
       {
-        id: 'w_genres_movie',
-        group: 'genres',
-        isGenreBlock: true,
-        title: 'Фильмы по жанрам',
-        rows: movieGenreRows
-      },
-      {
-        id: 'w_genres_tv',
-        group: 'genres',
-        isGenreBlock: true,
-        title: 'Сериалы по жанрам',
-        rows: tvGenreRows
-      },
-      {
         id: 'w_classic',
         group: 'classic',
+        inMain: true,
         title: 'Мировая классика (1960–1999)',
         rows: [
           makeRow('w_classic_movies', 'Классика кино (1960–1999)', 'movie', { world: true, dateGte: '1960-01-01', dateLte: '1999-12-31', without: movieJunk, best: true, votes: 300 }),
           makeRow('w_classic_series', 'Классические сериалы (1960–1999)', 'tv', { world: true, dateGte: '1960-01-01', dateLte: '1999-12-31', without: tvJunk, best: true, votes: 50 }),
           makeRow('w_classic_cartoons', 'Классические мультфильмы (1960–1999)', 'movie', { world: true, genres: GENRE.ANIMATION, dateGte: '1960-01-01', dateLte: '1999-12-31', best: true, votes: 150 })
         ]
+      },
+      {
+        id: 'w_genres_movie',
+        group: 'movies',
+        isGenreBlock: true,
+        title: 'Фильмы по жанрам',
+        rows: movieGenreRows
+      },
+      {
+        id: 'w_genres_tv',
+        group: 'tv',
+        isGenreBlock: true,
+        title: 'Сериалы по жанрам',
+        rows: tvGenreRows
       }
     ];
 
@@ -1238,16 +1239,24 @@
       });
     }
 
-    if (screenSeen && getBool('hide_duplicates', true)) {
-      var deduped = [];
+    if (screenSeen && getBool('hide_duplicates', false)) {
+      var unique = [];
+      var skipped = [];
       for (var i = 0; i < out.length; i++) {
         var k = getCardKey(out[i]);
         if (!k || !screenSeen[k]) {
           if (k) screenSeen[k] = true;
-          deduped.push(out[i]);
+          unique.push(out[i]);
+        } else {
+          skipped.push(out[i]);
         }
       }
-      out = deduped;
+      // Мягкий антидубль: не оставляем ряд полупустым (минимум 10 карточек, если они есть)
+      if (unique.length < 10 && skipped.length > 0) {
+        var need = Math.min(10 - unique.length, skipped.length);
+        unique = unique.concat(skipped.slice(0, need));
+      }
+      out = unique;
     }
 
     return out;
@@ -1376,33 +1385,36 @@
 
   function buildWorldParts(subview) {
     var blocks = getWorldBlocksConfig();
-    var showGenreBest = getBool('world_genre_best', false);
     var bestPos = getBestPosition();
     var screenSeen = {};
     var parts = [];
 
-    if (subview === 'all' && getBool('show_watching_now', true) && getWatchingList().length > 0) {
+    if (subview === 'main' && getBool('show_watching_now', true) && getWatchingList().length > 0) {
       parts.push(makeWatchingNowPart());
     }
 
     var rowList = [];
     for (var i = 0; i < blocks.length; i++) {
       var block = blocks[i];
-      if (subview !== 'all' && block.group !== subview) continue;
-      if (subview === 'all' && !getBool('block_' + block.id, true)) continue;
+      var match = subview === 'main'
+        ? (block.group === 'main' || !!block.inMain)
+        : (block.group === subview);
+      if (!match) continue;
+      if (subview === 'main' && !getBool('block_' + block.id, true)) continue;
 
       var blockRows = [];
       for (var j = 0; j < block.rows.length; j++) {
         var row = block.rows[j];
         if (!getBool('row_' + row.id, true)) continue;
-        if (block.isGenreBlock && row.isBest && !showGenreBest && subview !== 'genres') continue;
         blockRows.push(row);
       }
 
-      if (block.isGenreBlock && (bestPos === 'section_end' || bestPos === 'section_start')) {
+      if (block.isGenreBlock && (bestPos === 'section_end' || bestPos === 'section_start' || bestPos === 'global_end' || bestPos === 'global_start')) {
         var reg = blockRows.filter(function (r) { return !r.isBest; });
         var bst = blockRows.filter(function (r) { return r.isBest; });
-        blockRows = bestPos === 'section_start' ? bst.concat(reg) : reg.concat(bst);
+        blockRows = (bestPos === 'section_start' || bestPos === 'global_start')
+          ? bst.concat(reg)
+          : reg.concat(bst);
       }
 
       rowList = rowList.concat(blockRows);
@@ -1421,8 +1433,8 @@
   function getTitleForMode(mode) {
     if (mode === 'ru') return 'Наше кино';
     if (mode === 'world') return 'Мир';
-    if (mode === 'world_new') return 'Мировые новинки';
-    if (mode === 'world_genres') return 'Мир: Жанры';
+    if (mode === 'world_movies') return 'Мир: Фильмы (жанры)';
+    if (mode === 'world_tv') return 'Мир: Сериалы (жанры)';
     if (mode === 'world_classic') return 'Мировая классика';
     return 'Главная';
   }
@@ -1534,9 +1546,9 @@
 
         lastRenderedMode = mode;
         var parts;
-        if (mode === 'world') parts = buildWorldParts('all');
-        else if (mode === 'world_new') parts = buildWorldParts('new');
-        else if (mode === 'world_genres') parts = buildWorldParts('genres');
+        if (mode === 'world') parts = buildWorldParts('main');
+        else if (mode === 'world_movies') parts = buildWorldParts('movies');
+        else if (mode === 'world_tv') parts = buildWorldParts('tv');
         else if (mode === 'world_classic') parts = buildWorldParts('classic');
         else parts = buildRuParts();
 
@@ -1924,9 +1936,9 @@
         title: 'Мир — выберите раздел',
         _ru_custom_select: true,
         items: [
-          { title: 'Весь «Мир»', subtitle: 'Новинки, лучшее с 2000 г., жанры и классика', mode: 'world', selected: true },
-          { title: 'Мировые новинки', subtitle: 'Кино, сериалы, мультфильмы (за 3 года) и лучшее с 2000 г.', mode: 'world_new' },
-          { title: 'Жанры (фильмы и сериалы)', subtitle: 'Новые и лучшие с 2000 года по всем жанрам', mode: 'world_genres' },
+          { title: 'Мир (главная)', subtitle: 'Новинки, лучшее с 2000 г. и классика (11 рядов)', mode: 'world', selected: true },
+          { title: 'Мир: Фильмы (жанры)', subtitle: '9 жанров фильмов — новые и лучшие с 2000 г.', mode: 'world_movies' },
+          { title: 'Мир: Сериалы (жанры)', subtitle: '6 жанров сериалов — новые и лучшие с 2000 г.', mode: 'world_tv' },
           { title: 'Мировая классика (1960–1999)', subtitle: 'Классические фильмы, сериалы и мультфильмы', mode: 'world_classic' }
         ],
         onSelect: function (item) {
@@ -2257,11 +2269,11 @@
       Lampa.Storage.set(PLUGIN_ID + '_best_position', 'default');
       Lampa.Storage.set(PLUGIN_ID + '_show_watching_now', true);
       Lampa.Storage.set(PLUGIN_ID + '_hide_watched', true);
-      Lampa.Storage.set(PLUGIN_ID + '_hide_duplicates', true);
-      Lampa.Storage.set(PLUGIN_ID + '_world_genre_best', false);
+      Lampa.Storage.set(PLUGIN_ID + '_hide_duplicates', false);
       currentMode = 'ru';
 
-      var allBlocks = getRuBlocksConfig().concat(getWorldBlocksConfig());
+      var ruBlocks = getRuBlocksConfig();
+      var allBlocks = ruBlocks.concat(getWorldBlocksConfig());
       var ruDefaultOrder = [];
       for (var i = 0; i < allBlocks.length; i++) {
         var b = allBlocks[i];
@@ -2269,7 +2281,7 @@
         for (var j = 0; j < b.rows.length; j++) {
           var rowId = b.rows[j].id;
           Lampa.Storage.set(PLUGIN_ID + '_row_' + rowId, true);
-          if (i < getRuBlocksConfig().length) ruDefaultOrder.push(rowId);
+          if (i < ruBlocks.length) ruDefaultOrder.push(rowId);
         }
       }
       saveRowOrder(ruDefaultOrder);
@@ -2339,10 +2351,10 @@
 
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
-        param: { name: PLUGIN_ID + '_hide_duplicates', type: 'trigger', default: true },
+        param: { name: PLUGIN_ID + '_hide_duplicates', type: 'trigger', default: false },
         field: {
           name: 'Скрывать дубли между рядами',
-          description: 'Не повторять фильм в нижних жанровых полках, если он уже был выше'
+          description: 'Мягкий антидубль: убирает повторы, оставляя минимум 10 карточек в ряду'
         },
         onChange: function () { settingsDirty = true; }
       });
@@ -2444,23 +2456,16 @@
 
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
-        param: { name: PLUGIN_ID + '_world_genre_best', type: 'trigger', default: false },
-        field: {
-          name: 'Показывать «Лучшие по жанрам» на главной «Мир»',
-          description: 'В разделе «Мир → Жанры» лучшие показываются всегда; здесь — для компактности главной'
-        },
-        onChange: function () { settingsDirty = true; }
-      });
-
-      Lampa.SettingsApi.addParam({
-        component: PLUGIN_ID,
         param: { name: PLUGIN_ID + '_world_blocks_btn', type: 'button' },
         field: {
-          name: 'Категории «Мир»',
-          description: 'Включить или скрыть Новинки, Лучшее с 2000 г., Жанры или Классику'
+          name: 'Категории главной «Мир»',
+          description: 'Включить или скрыть Новинки, Лучшее с 2000 г. или Классику'
         },
         onChange: function () {
-          openBlocksToggleSelect('Категории «Мир»', getWorldBlocksConfig(), null);
+          var mainWorldBlocks = getWorldBlocksConfig().filter(function (b) {
+            return b.group === 'main' || !!b.inMain;
+          });
+          openBlocksToggleSelect('Категории главной «Мир»', mainWorldBlocks, null);
         }
       });
 
@@ -2469,7 +2474,7 @@
         param: { name: PLUGIN_ID + '_world_rows_btn', type: 'button' },
         field: {
           name: 'Тонкая настройка рядов «Мир»',
-          description: 'Включить или скрыть отдельные жанры и подборки'
+          description: 'Включить или скрыть отдельные жанры фильмов, сериалов и классики'
         },
         onChange: function () {
           openRowsByBlockPicker('Ряды «Мир»', getWorldBlocksConfig());
