@@ -2,12 +2,12 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v43';
+  var PLUGIN_VER = 'v44';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
-  var MAX_CONCURRENT = 8;
+  var MAX_CONCURRENT = 6;
 
   var initialized = false;
-  var currentMode = 'ru'; // 'ru', 'world', 'tr', 'standard'
+  var currentMode = 'ru'; // 'combo', 'ru', 'world', 'tr', 'standard'
   var pendingMode = null;
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -55,12 +55,151 @@
     TV_WAR_POLITICS: 10768
   };
 
+  var DEFAULT_COMBO_ROWS = [
+    'w_new_movies',
+    'w_new_series',
+    'ru_new_movies',
+    'ru_new_series',
+    'w_best_movies',
+    'w_best_series',
+    'ru_best_movies',
+    'ru_best_series',
+    'w_new_cartoons_m',
+    'ru_new_cartoons_m'
+  ];
+
+  var COMBO_PRESETS = [
+    {
+      id: 'romance',
+      mode: 'combo_romance',
+      title: '1. Романтика',
+      subtitle: 'Турция → Наше → Мир (9 рядов)',
+      rows: [
+        'tr_tv_romcom_best',
+        'tr_tv_drama_best',
+        'tr_m_melo',
+        'tr_m_melo_best',
+        'ru_m_drama',
+        'ru_m_drama_best',
+        'ru_tv_drama_best',
+        'w_m_drama',
+        'w_m_drama_best'
+      ]
+    },
+    {
+      id: 'scifi_action',
+      mode: 'combo_scifi_action',
+      title: '2. Фантастика, триллеры и приключения',
+      subtitle: 'Мир + Наше (14 рядов)',
+      rows: [
+        'w_m_scifi',
+        'w_m_scifi_best',
+        'w_m_fantasy',
+        'w_m_fantasy_best',
+        'w_m_action',
+        'w_m_action_best',
+        'w_m_thriller',
+        'w_m_thriller_best',
+        'w_tv_scifi_best',
+        'w_tv_action_best',
+        'ru_m_scifi_best',
+        'ru_m_fantasy_best',
+        'ru_m_action_best',
+        'ru_tv_scifi_best'
+      ]
+    },
+    {
+      id: 'thriller_drama',
+      mode: 'combo_thriller_drama',
+      title: '3. Триллеры, детективы и драмы',
+      subtitle: 'Мир + Наше (14 рядов)',
+      rows: [
+        'w_m_thriller',
+        'w_m_thriller_best',
+        'w_m_detective',
+        'w_m_detective_best',
+        'w_m_drama_best',
+        'w_tv_detective_best',
+        'w_tv_crime_best',
+        'w_tv_drama_best',
+        'ru_m_thriller_best',
+        'ru_m_detective_best',
+        'ru_m_drama_best',
+        'ru_tv_detective_best',
+        'ru_tv_crime_best',
+        'ru_tv_drama_best'
+      ]
+    },
+    {
+      id: 'comedy',
+      mode: 'combo_comedy',
+      title: '4. Комедии и лёгкое кино',
+      subtitle: 'Мир + Наше (8 рядов)',
+      rows: [
+        'w_m_comedy',
+        'w_m_comedy_best',
+        'w_tv_comedy',
+        'w_tv_comedy_best',
+        'ru_m_comedy',
+        'ru_m_comedy_best',
+        'ru_tv_comedy',
+        'ru_tv_comedy_best'
+      ]
+    },
+    {
+      id: 'family',
+      mode: 'combo_family',
+      title: '5. Семейный и детский',
+      subtitle: 'Мир + Наше + СССР (10 рядов)',
+      rows: [
+        'w_m_family_best',
+        'w_new_cartoons_m',
+        'w_best_cartoons_m',
+        'w_best_cartoons_tv',
+        'ru_m_family_best',
+        'ru_new_cartoons_m',
+        'ru_best_cartoons_m',
+        'ru_best_cartoons_tv',
+        'soviet_cartoons_movie',
+        'soviet_kids'
+      ]
+    },
+    {
+      id: 'golden',
+      mode: 'combo_golden',
+      title: '6. Золотой фонд',
+      subtitle: 'СССР + Мировая классика (9 рядов)',
+      rows: [
+        'w_classic_movies',
+        'w_classic_series',
+        'w_classic_cartoons',
+        'w_classic_cartoons_tv',
+        'soviet_movies',
+        'soviet_series',
+        'soviet_cartoons_movie',
+        'soviet_cartoons_tv',
+        'soviet_kids'
+      ]
+    }
+  ];
+
   function logWarn(ctx, err) {
     try {
       if (window.console && typeof console.warn === 'function') {
-        console.warn('[lampa_rus ' + PLUGIN_VER + '] ' + ctx + ':', err);
+        console.warn('[torsher ' + PLUGIN_VER + '] ' + ctx + ':', err);
       }
     } catch (e) {}
+  }
+
+  function makeTorsherIcon(innerSvg) {
+    return (
+      '<svg viewBox="0 0 24 24" fill="none">' +
+        '<path d="M5.2 2.8h13.6L21.4 13.4H2.6L5.2 2.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>' +
+        (innerSvg || '') +
+        '<line x1="12" y1="13.4" x2="12" y2="20.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '<line x1="6.8" y1="20.6" x2="17.2" y2="20.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+      '</svg>'
+    );
   }
 
   function injectStyles() {
@@ -140,7 +279,16 @@
   function getStartMode() {
     try {
       var val = Lampa.Storage.get(PLUGIN_ID + '_start_mode', 'ask');
-      if (val === 'ru' || val === 'world' || val === 'tr' || val === 'standard' || val === 'ask') return val;
+      if (
+        val === 'combo' ||
+        val === 'ru' ||
+        val === 'world' ||
+        val === 'tr' ||
+        val === 'standard' ||
+        val === 'ask'
+      ) {
+        return val;
+      }
     } catch (e) {
       logWarn('getStartMode', e);
     }
@@ -1219,6 +1367,124 @@
     return getRuBlocksConfig();
   }
 
+  // --- Реестр всех рядов и раздел «Комбинация» ---
+
+  function getTagForBlock(scope, block) {
+    if (scope === 'world') return '[Мир]';
+    if (scope === 'tr') return '[Турция]';
+    if (block && block.id === 'ru_soviet') return '[СССР]';
+    return '[Наше]';
+  }
+
+  function getAllRowsIndex() {
+    var map = {};
+    var scopes = ['ru', 'world', 'tr'];
+    for (var s = 0; s < scopes.length; s++) {
+      var scope = scopes[s];
+      var blocks = getBlocksForScope(scope);
+      for (var i = 0; i < blocks.length; i++) {
+        var block = blocks[i];
+        var tag = getTagForBlock(scope, block);
+        for (var j = 0; j < block.rows.length; j++) {
+          var row = block.rows[j];
+          map[row.id] = {
+            row: row,
+            tag: tag,
+            labeledTitle: row.title + ' ' + tag,
+            blockTitle: block.title,
+            scope: scope
+          };
+        }
+      }
+    }
+    return map;
+  }
+
+  function getCustomComboRowIds() {
+    var index = getAllRowsIndex();
+    var saved = null;
+    try {
+      saved = Lampa.Storage.get(PLUGIN_ID + '_combo_rows', null);
+      if (typeof saved === 'string') saved = JSON.parse(saved);
+    } catch (e) {
+      saved = null;
+    }
+
+    if (!Array.isArray(saved) || !saved.length) {
+      return DEFAULT_COMBO_ROWS.slice();
+    }
+
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < saved.length; i++) {
+      var id = saved[i];
+      if (index[id] && !seen[id]) {
+        seen[id] = true;
+        out.push(id);
+      }
+    }
+    return out.length ? out : DEFAULT_COMBO_ROWS.slice();
+  }
+
+  function saveCustomComboRowIds(ids) {
+    try {
+      Lampa.Storage.set(PLUGIN_ID + '_combo_rows', ids);
+    } catch (e) {
+      logWarn('saveCustomComboRowIds', e);
+    }
+  }
+
+  function findComboPreset(presetId) {
+    for (var i = 0; i < COMBO_PRESETS.length; i++) {
+      if (COMBO_PRESETS[i].id === presetId) return COMBO_PRESETS[i];
+    }
+    return null;
+  }
+
+  function cloneLabeledRow(entry) {
+    return {
+      id: entry.row.id,
+      title: entry.labeledTitle,
+      endpoint: entry.row.endpoint,
+      isBest: entry.row.isBest,
+      excludeRuTr: entry.row.excludeRuTr,
+      requireRuLoc: entry.row.requireRuLoc,
+      isWorldAnimation: entry.row.isWorldAnimation
+    };
+  }
+
+  function buildPartsForCombo(presetId, includeWatching) {
+    var index = getAllRowsIndex();
+    var screenSeen = {};
+    var parts = [];
+
+    if (includeWatching && getBool('show_watching_now', true) && getWatchingList().length > 0) {
+      parts.push(makeWatchingNowPart());
+    }
+
+    var rowIds;
+    if (presetId === 'default') {
+      rowIds = getCustomComboRowIds();
+    } else {
+      var preset = findComboPreset(presetId);
+      rowIds = preset ? preset.rows.slice() : getCustomComboRowIds();
+    }
+
+    for (var i = 0; i < rowIds.length; i++) {
+      var entry = index[rowIds[i]];
+      if (!entry) continue;
+      parts.push(makeTmdbPart(cloneLabeledRow(entry), screenSeen));
+    }
+
+    if (!parts.length) {
+      for (var k = 0; k < DEFAULT_COMBO_ROWS.length; k++) {
+        var defEntry = index[DEFAULT_COMBO_ROWS[k]];
+        if (defEntry) parts.push(makeTmdbPart(cloneLabeledRow(defEntry), screenSeen));
+      }
+    }
+    return parts;
+  }
+
   // --- Порядок рядов для главных страниц («Наше кино», «Мир», «Турецкое») ---
 
   function getMainRowsMap(scope) {
@@ -1536,6 +1802,13 @@
 
   function getTitleForMode(mode) {
     var titles = {
+      'combo': 'Моя комбинация',
+      'combo_romance': 'Комбинация: Романтика',
+      'combo_scifi_action': 'Комбинация: Фантастика, триллеры и приключения',
+      'combo_thriller_drama': 'Комбинация: Триллеры, детективы и драмы',
+      'combo_comedy': 'Комбинация: Комедии и лёгкое кино',
+      'combo_family': 'Комбинация: Семейный и детский',
+      'combo_golden': 'Комбинация: Золотой фонд',
       'ru': 'Наше кино',
       'ru_movies': 'Наше кино: Фильмы (жанры)',
       'ru_tv': 'Наше кино: Сериалы (жанры)',
@@ -1556,7 +1829,7 @@
     try {
       requestQueue = [];
       pendingMode = mode;
-      if (mode === 'ru' || mode === 'world' || mode === 'tr' || mode === 'standard') {
+      if (mode === 'combo' || mode === 'ru' || mode === 'world' || mode === 'tr' || mode === 'standard') {
         currentMode = mode;
       }
       patchMainScreen();
@@ -1587,7 +1860,7 @@
 
   function getTargetStartMode() {
     var sm = getStartMode();
-    if (sm === 'standard' || sm === 'world' || sm === 'tr') return sm;
+    if (sm === 'combo' || sm === 'standard' || sm === 'world' || sm === 'tr') return sm;
     return 'ru';
   }
 
@@ -1611,7 +1884,7 @@
   function ensureCustomMainIfNeeded() {
     try {
       var sm = getStartMode();
-      if (sm !== 'ru' && sm !== 'world' && sm !== 'tr') return;
+      if (sm !== 'combo' && sm !== 'ru' && sm !== 'world' && sm !== 'tr') return;
       if (lastRenderedMode === sm) return;
 
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
@@ -1649,7 +1922,8 @@
         var explicitMode = (params && params.ru_mode) || pendingMode || (active && active.ru_mode);
         pendingMode = null;
 
-        var mode = explicitMode || (getStartMode() === 'ask' ? currentMode : getStartMode());
+        var startMode = getStartMode();
+        var mode = explicitMode || (startMode === 'ask' ? currentMode : startMode);
 
         if (mode === 'standard' && typeof originalMain === 'function') {
           lastRenderedMode = 'standard';
@@ -1658,7 +1932,11 @@
 
         lastRenderedMode = mode;
         var parts;
-        if (mode === 'ru_movies') parts = buildPartsForScope('ru', 'movies');
+        if (mode === 'combo') parts = buildPartsForCombo('default', true);
+        else if (mode.indexOf('combo_') === 0) {
+          var presetId = mode.slice('combo_'.length);
+          parts = buildPartsForCombo(presetId, startMode === mode);
+        } else if (mode === 'ru_movies') parts = buildPartsForScope('ru', 'movies');
         else if (mode === 'ru_tv') parts = buildPartsForScope('ru', 'tv');
         else if (mode === 'ru_soviet') parts = buildPartsForScope('ru', 'soviet');
         else if (mode === 'world') parts = buildPartsForScope('world', 'main');
@@ -1724,7 +2002,7 @@
         '<div class="about">' +
           'Выберите режим главной страницы.<br>' +
           '<span class="ru-mode-countdown" style="opacity:0.75;">Автовыбор «Наше кино» через 5 сек...</span>' +
-          '<div style="opacity:0.4;font-size:0.8em;margin-top:0.5em;">' + PLUGIN_VER + '</div>' +
+          '<div style="opacity:0.4;font-size:0.8em;margin-top:0.5em;">Торшер • ' + PLUGIN_VER + '</div>' +
         '</div>'
       );
 
@@ -1740,11 +2018,12 @@
       }
 
       Lampa.Modal.open({
-        title: 'Главная страница',
+        title: 'Торшер — главная страница',
         html: $html,
         size: 'small',
         buttons_position: 'outside',
         buttons: [
+          { name: 'Комбинация', onSelect: function () { applyMode('combo'); } },
           { name: 'Наше кино', onSelect: function () { applyMode('ru'); } },
           { name: 'Мир', onSelect: function () { applyMode('world'); } },
           { name: 'Турецкое', onSelect: function () { applyMode('tr'); } },
@@ -1775,7 +2054,7 @@
 
       if (active && active.component !== 'main') return;
       if (sm === 'ask') setTimeout(showModeModal, 300);
-      else if (sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 300);
+      else if (sm === 'combo' || sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 300);
     } catch (e) {
       logWarn('handleAppResume', e);
     }
@@ -1990,8 +2269,9 @@
         Lampa.Listener.follow('activity', function (e) {
           try {
             if (e && (e.type === 'start' || e.type === 'back') && e.component === 'main') {
+              var sm = getStartMode();
               if (settingsDirty) applyDirtySettings();
-              else if (getStartMode() === 'ru' || getStartMode() === 'world' || getStartMode() === 'tr') {
+              else if (sm === 'combo' || sm === 'ru' || sm === 'world' || sm === 'tr') {
                 setTimeout(ensureCustomMainIfNeeded, 200);
               }
             }
@@ -2028,7 +2308,7 @@
     }
   }
 
-  // --- Боковое меню (подменю «Наше кино», «Мир» и «Турецкое») ---
+  // --- Боковое меню «Торшер» (сразу под «Главной») ---
 
   function backToController(controllerName) {
     try {
@@ -2042,6 +2322,46 @@
 
   function backToSettings() {
     backToController('settings_component');
+  }
+
+  function openComboMenuSelect() {
+    try {
+      if (!window.Lampa || !Lampa.Select) {
+        reloadMain('combo', true);
+        return;
+      }
+
+      var customCount = getCustomComboRowIds().length;
+      var items = [
+        {
+          title: 'Моя комбинация',
+          subtitle: 'Настраиваемая витрина (' + customCount + ' рядов)',
+          mode: 'combo',
+          selected: true
+        }
+      ];
+
+      for (var i = 0; i < COMBO_PRESETS.length; i++) {
+        items.push({
+          title: COMBO_PRESETS[i].title,
+          subtitle: COMBO_PRESETS[i].subtitle,
+          mode: COMBO_PRESETS[i].mode
+        });
+      }
+
+      Lampa.Select.show({
+        title: 'Комбинация — выберите вариант',
+        _ru_custom_select: true,
+        items: items,
+        onSelect: function (item) {
+          if (item && item.mode) reloadMain(item.mode, true);
+        },
+        onBack: function () { backToController('menu'); }
+      });
+    } catch (e) {
+      logWarn('openComboMenuSelect', e);
+      reloadMain('combo', true);
+    }
   }
 
   function openRuMenuSelect() {
@@ -2125,16 +2445,76 @@
     }
   }
 
-  function addMenuItem($menuList, actionId, title, svgIco, onEnter) {
-    if ($('.menu__item[data-action="' + actionId + '"]').length) return;
-    var item = $(
-      '<li class="menu__item selector" data-action="' + actionId + '">' +
-        '<div class="menu__ico">' + svgIco + '</div>' +
-        '<div class="menu__text">' + title + '</div>' +
-      '</li>'
-    );
-    item.on('hover:enter', onEnter);
-    $menuList.append(item);
+  function findMainMenuAnchor($menuList) {
+    var $byAction = $menuList.children('.menu__item[data-action="main"]').first();
+    if ($byAction.length) return $byAction;
+
+    var $matched = null;
+    $menuList.children('.menu__item').each(function () {
+      if ($matched) return;
+      var txt = ($(this).find('.menu__text').text() || '').trim().toLowerCase();
+      if (txt === 'главная' || txt === 'home' || txt === 'main') {
+        $matched = $(this);
+      }
+    });
+    return $matched;
+  }
+
+  function buildTorsherMenuDefs() {
+    var innerEye =
+      '<path d="M7.2 8.2s2.1-2.8 4.8-2.8 4.8 2.8 4.8 2.8-2.1 2.8-4.8 2.8-4.8-2.8-4.8-2.8z" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+      '<circle cx="12" cy="8.2" r="1.3" fill="currentColor" stroke="none"/>';
+    var innerCheck =
+      '<polyline points="8.3,8.3 10.9,10.9 15.8,5.7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>';
+    var innerPlay =
+      '<polygon points="10.1,5.2 15.7,8.2 10.1,11.2" fill="currentColor" stroke="none"/>';
+    var innerStar =
+      '<polygon points="12,4.6 13.05,7.15 15.8,7.35 13.7,9.15 14.35,11.8 12,10.35 9.65,11.8 10.3,9.15 8.2,7.35 10.95,7.15" fill="currentColor" stroke="none"/>';
+    var innerGlobe =
+      '<circle cx="12" cy="8.2" r="3.3" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+      '<line x1="8.8" y1="8.2" x2="15.2" y2="8.2" stroke="currentColor" stroke-width="1.2"/>' +
+      '<ellipse cx="12" cy="8.2" rx="1.5" ry="3.2" fill="none" stroke="currentColor" stroke-width="1.2"/>';
+    var innerMoon =
+      '<path d="M14.3 10.2A3.1 3.1 0 1 1 11.4 5.2a2.45 2.45 0 0 0 2.9 5z" fill="currentColor" stroke="none"/>';
+
+    return [
+      {
+        id: PLUGIN_ID + '_menu_watching',
+        title: 'Смотрю сейчас',
+        ico: makeTorsherIcon(innerEye),
+        onEnter: function () { openFullScreenList('watching', 'Смотрю сейчас'); }
+      },
+      {
+        id: PLUGIN_ID + '_menu_watched',
+        title: 'Просмотрено',
+        ico: makeTorsherIcon(innerCheck),
+        onEnter: function () { openFullScreenList('watched', 'Просмотрено'); }
+      },
+      {
+        id: PLUGIN_ID + '_menu_combo',
+        title: 'Комбинация',
+        ico: makeTorsherIcon(innerPlay),
+        onEnter: openComboMenuSelect
+      },
+      {
+        id: PLUGIN_ID,
+        title: 'Наше кино',
+        ico: makeTorsherIcon(innerStar),
+        onEnter: openRuMenuSelect
+      },
+      {
+        id: PLUGIN_ID + '_menu_world',
+        title: 'Мир',
+        ico: makeTorsherIcon(innerGlobe),
+        onEnter: openWorldMenuSelect
+      },
+      {
+        id: PLUGIN_ID + '_menu_tr',
+        title: 'Турецкое',
+        ico: makeTorsherIcon(innerMoon),
+        onEnter: openTrMenuSelect
+      }
+    ];
   }
 
   function addLeftMenuButtons() {
@@ -2143,40 +2523,53 @@
       var $menuList = $('.menu .menu__list').eq(0);
       if (!$menuList.length) return;
 
-      var icoMain =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/></svg>';
-      var icoWorld =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>' +
-        '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
-      var icoTr =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
-      var icoWatching =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-      var icoWatched =
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<polyline points="20 6 9 17 4 12"/></svg>';
+      var defs = buildTorsherMenuDefs();
+      var $anchor = findMainMenuAnchor($menuList);
 
-      addMenuItem($menuList, PLUGIN_ID, 'Наше кино', icoMain, openRuMenuSelect);
-      addMenuItem($menuList, PLUGIN_ID + '_menu_world', 'Мир', icoWorld, openWorldMenuSelect);
-      addMenuItem($menuList, PLUGIN_ID + '_menu_tr', 'Турецкое', icoTr, openTrMenuSelect);
+      if (
+        $anchor &&
+        $anchor.length &&
+        $anchor.next().attr('data-action') === defs[0].id
+      ) {
+        return;
+      }
 
-      addMenuItem($menuList, PLUGIN_ID + '_menu_watching', 'Смотрю сейчас', icoWatching, function () {
-        openFullScreenList('watching', 'Смотрю сейчас');
-      });
+      var els = [];
+      for (var i = 0; i < defs.length; i++) {
+        var def = defs[i];
+        var $existing = $menuList.children('.menu__item[data-action="' + def.id + '"]').first();
+        if ($existing.length) {
+          $existing.detach();
+          els.push($existing);
+        } else {
+          var $item = $(
+            '<li class="menu__item selector" data-action="' + def.id + '">' +
+              '<div class="menu__ico">' + def.ico + '</div>' +
+              '<div class="menu__text">' + def.title + '</div>' +
+            '</li>'
+          );
+          $item.on('hover:enter', def.onEnter);
+          els.push($item);
+        }
+      }
 
-      addMenuItem($menuList, PLUGIN_ID + '_menu_watched', 'Просмотрено', icoWatched, function () {
-        openFullScreenList('watched', 'Просмотрено');
-      });
+      if ($anchor && $anchor.length) {
+        var $cursor = $anchor;
+        for (var j = 0; j < els.length; j++) {
+          $cursor.after(els[j]);
+          $cursor = els[j];
+        }
+      } else {
+        for (var k = els.length - 1; k >= 0; k--) {
+          $menuList.prepend(els[k]);
+        }
+      }
     } catch (e) {
       logWarn('addLeftMenuButtons', e);
     }
   }
 
-  // --- Настройки (компактная структура с подменю) ---
+  // --- Настройки (раздел «Торшер» в правом меню) ---
 
   function closeSettingsCompletely() {
     try {
@@ -2229,6 +2622,238 @@
       backToSettings();
     }
   }
+
+  // --- Настройка «Моей комбинации» ---
+
+  function openComboPresetLoader() {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      var items = [
+        {
+          title: 'Базовая: Наше + Мир (10 рядов)',
+          subtitle: 'Новинки, лучшее и мультфильмы без классики',
+          rows: DEFAULT_COMBO_ROWS.slice(),
+          label: 'Наше + Мир'
+        }
+      ];
+
+      for (var i = 0; i < COMBO_PRESETS.length; i++) {
+        items.push({
+          title: COMBO_PRESETS[i].title,
+          subtitle: COMBO_PRESETS[i].subtitle,
+          rows: COMBO_PRESETS[i].rows.slice(),
+          label: COMBO_PRESETS[i].title
+        });
+      }
+
+      Lampa.Select.show({
+        title: 'Загрузить пресет в «Мою комбинацию»',
+        _ru_custom_select: true,
+        items: items,
+        onSelect: function (item) {
+          if (item && Array.isArray(item.rows)) {
+            saveCustomComboRowIds(item.rows.slice());
+            settingsDirty = true;
+            if (Lampa.Noty) Lampa.Noty.show('Загружено за основу: ' + item.label);
+          }
+          backToSettings();
+        },
+        onBack: backToSettings
+      });
+    } catch (e) {
+      logWarn('openComboPresetLoader', e);
+      backToSettings();
+    }
+  }
+
+  function openComboBlockRowsToggle(block, focusRowId, onBackFn) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      var selectedIds = getCustomComboRowIds();
+      var items = block.rows.map(function (row) {
+        var inCombo = selectedIds.indexOf(row.id) !== -1;
+        return {
+          title: (inCombo ? '✓ ' : '✗ ') + row.title,
+          subtitle: inCombo ? 'В «Моей комбинации»' : 'Не добавлен',
+          rowId: row.id,
+          inCombo: inCombo,
+          selected: row.id === focusRowId
+        };
+      });
+
+      Lampa.Select.show({
+        title: 'В комбинацию: ' + block.title,
+        _ru_custom_select: true,
+        items: items,
+        onSelect: function (item) {
+          var current = getCustomComboRowIds();
+          var pos = current.indexOf(item.rowId);
+          if (pos !== -1) {
+            if (current.length <= 1) {
+              if (Lampa.Noty) Lampa.Noty.show('В комбинации должен остаться хотя бы 1 ряд');
+            } else {
+              current.splice(pos, 1);
+              saveCustomComboRowIds(current);
+              settingsDirty = true;
+            }
+          } else {
+            current.push(item.rowId);
+            saveCustomComboRowIds(current);
+            settingsDirty = true;
+          }
+          openComboBlockRowsToggle(block, item.rowId, onBackFn);
+        },
+        onBack: onBackFn || backToSettings
+      });
+    } catch (e) {
+      logWarn('openComboBlockRowsToggle', e);
+      if (typeof onBackFn === 'function') onBackFn();
+      else backToSettings();
+    }
+  }
+
+  function openComboScopeBlocksPicker(scope, scopeTitle) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      var blocks = getBlocksForScope(scope);
+      var items = blocks.map(function (b) {
+        return {
+          title: b.title,
+          subtitle: 'Рядов: ' + b.rows.length,
+          block: b
+        };
+      });
+
+      Lampa.Select.show({
+        title: 'Комбинация: ' + scopeTitle,
+        _ru_custom_select: true,
+        items: items,
+        onSelect: function (item) {
+          openComboBlockRowsToggle(item.block, null, function () {
+            openComboScopeBlocksPicker(scope, scopeTitle);
+          });
+        },
+        onBack: openComboSourcePicker
+      });
+    } catch (e) {
+      logWarn('openComboScopeBlocksPicker', e);
+      openComboSourcePicker();
+    }
+  }
+
+  function openComboSourcePicker() {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      Lampa.Select.show({
+        title: 'Выбрать ряды — источник',
+        _ru_custom_select: true,
+        items: [
+          { title: 'Наше кино', subtitle: 'Новинки, лучшее с 1992 г., СССР и жанры', scope: 'ru' },
+          { title: 'Мир', subtitle: 'Новинки, лучшее с 2000 г., классика и жанры', scope: 'world' },
+          { title: 'Турецкое', subtitle: 'Сериалы и фильмы с русской локализацией', scope: 'tr' }
+        ],
+        onSelect: function (item) {
+          openComboScopeBlocksPicker(item.scope, item.title);
+        },
+        onBack: backToSettings
+      });
+    } catch (e) {
+      logWarn('openComboSourcePicker', e);
+      backToSettings();
+    }
+  }
+
+  function moveComboRow(rowId, action) {
+    var ids = getCustomComboRowIds();
+    var idx = ids.indexOf(rowId);
+    if (idx === -1) return { pos: 1, total: ids.length };
+
+    var newIdx = idx;
+    if (action === 'top') newIdx = 0;
+    else if (action === 'up') newIdx = Math.max(0, idx - 1);
+    else if (action === 'down') newIdx = Math.min(ids.length - 1, idx + 1);
+    else if (action === 'bottom') newIdx = ids.length - 1;
+
+    if (newIdx !== idx) {
+      ids.splice(idx, 1);
+      ids.splice(newIdx, 0, rowId);
+      saveCustomComboRowIds(ids);
+      settingsDirty = true;
+    }
+    return { pos: newIdx + 1, total: ids.length };
+  }
+
+  function openComboRowMoveActions(rowId, rowTitle, pos, total, focusAction) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      Lampa.Select.show({
+        title: pos + '/' + total + ' — ' + rowTitle,
+        _ru_custom_select: true,
+        items: [
+          { title: 'На самый верх (1-е место)', action: 'top', selected: focusAction === 'top' },
+          { title: 'Поднять выше', action: 'up', selected: focusAction === 'up' },
+          { title: 'Опустить ниже', action: 'down', selected: focusAction === 'down' },
+          { title: 'В самый низ', action: 'bottom', selected: focusAction === 'bottom' }
+        ],
+        onSelect: function (item) {
+          var res = moveComboRow(rowId, item.action);
+          if (item.action === 'up' || item.action === 'down') {
+            openComboRowMoveActions(rowId, rowTitle, res.pos, res.total, item.action);
+          } else {
+            openComboOrderSelect(rowId);
+          }
+        },
+        onBack: function () { openComboOrderSelect(rowId); }
+      });
+    } catch (e) {
+      logWarn('openComboRowMoveActions', e);
+      openComboOrderSelect(rowId);
+    }
+  }
+
+  function openComboOrderSelect(focusRowId) {
+    try {
+      if (!window.Lampa || !Lampa.Select) return;
+      var index = getAllRowsIndex();
+      var ids = getCustomComboRowIds();
+      var items = [];
+
+      for (var i = 0; i < ids.length; i++) {
+        var entry = index[ids[i]];
+        if (!entry) continue;
+        items.push({
+          title: (i + 1) + '. ' + entry.labeledTitle,
+          subtitle: entry.blockTitle,
+          rowId: ids[i],
+          rowTitle: entry.labeledTitle,
+          pos: i + 1,
+          selected: ids[i] === focusRowId
+        });
+      }
+
+      if (!items.length) {
+        if (Lampa.Noty) Lampa.Noty.show('Нет рядов в «Моей комбинации»');
+        backToSettings();
+        return;
+      }
+
+      var total = items.length;
+      Lampa.Select.show({
+        title: 'Порядок рядов: Моя комбинация',
+        _ru_custom_select: true,
+        items: items,
+        onSelect: function (item) {
+          openComboRowMoveActions(item.rowId, item.rowTitle, item.pos, total, null);
+        },
+        onBack: backToSettings
+      });
+    } catch (e) {
+      logWarn('openComboOrderSelect', e);
+      backToSettings();
+    }
+  }
+
+  // --- Настройка категорий и рядов разделов ---
 
   function openBlocksToggleSelect(title, blocks, focusBlockId) {
     try {
@@ -2442,6 +3067,7 @@
       Lampa.Storage.set(PLUGIN_ID + '_hide_watched', true);
       Lampa.Storage.set(PLUGIN_ID + '_hide_duplicates', false);
       Lampa.Storage.set(PLUGIN_ID + '_exclude_anime', true);
+      saveCustomComboRowIds(DEFAULT_COMBO_ROWS.slice());
       currentMode = 'ru';
 
       var allBlocks = getRuBlocksConfig().concat(getWorldBlocksConfig()).concat(getTrBlocksConfig());
@@ -2471,8 +3097,8 @@
 
       Lampa.SettingsApi.addComponent({
         component: PLUGIN_ID,
-        name: 'Наше, Мир и Турецкое',
-        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/></svg>'
+        name: 'Торшер',
+        icon: makeTorsherIcon('')
       });
 
       Lampa.SettingsApi.addParam({
@@ -2482,6 +3108,7 @@
           type: 'select',
           values: {
             'ask': 'Спрашивать при запуске (5 сек)',
+            'combo': 'Всегда «Комбинация»',
             'ru': 'Всегда «Наше кино»',
             'world': 'Всегда «Мир»',
             'tr': 'Всегда «Турецкое»',
@@ -2491,7 +3118,7 @@
         },
         field: {
           name: 'Режим при запуске',
-          description: 'Какую главную открывать при старте (' + PLUGIN_VER + ')'
+          description: 'Какую главную открывать при старте (Торшер ' + PLUGIN_VER + ')'
         },
         onChange: function (value) {
           currentMode = value === 'ask' ? 'ru' : value;
@@ -2587,6 +3214,56 @@
           description: 'Вернуть все отмеченные фильмы и сериалы обратно на главную'
         },
         onChange: confirmClearWatched
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
+        field: { name: 'Комбинация' }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_combo_preset_btn', type: 'button' },
+        field: {
+          name: 'Загрузить пресет за основу',
+          description: 'Скопировать любой из 6 пресетов в «Мою комбинацию» для доработки'
+        },
+        onChange: openComboPresetLoader
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_combo_rows_btn', type: 'button' },
+        field: {
+          name: 'Выбрать ряды для «Моей комбинации»',
+          description: 'Добавить или убрать ряды из «Нашего кино», «Мира» и «Турецкого»'
+        },
+        onChange: openComboSourcePicker
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_combo_order_btn', type: 'button' },
+        field: {
+          name: 'Порядок рядов «Моей комбинации»',
+          description: 'Переместить любой ряд комбинации выше, ниже, наверх или вниз'
+        },
+        onChange: function () { openComboOrderSelect(null); }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_combo_reset_btn', type: 'button' },
+        field: {
+          name: 'Сбросить «Мою комбинацию»',
+          description: 'Вернуть базовый набор: Наше + Мир (10 рядов)'
+        },
+        onChange: function () {
+          saveCustomComboRowIds(DEFAULT_COMBO_ROWS.slice());
+          settingsDirty = true;
+          if (Lampa.Noty) Lampa.Noty.show('«Моя комбинация» сброшена к умолчанию');
+        }
       });
 
       Lampa.SettingsApi.addParam({
@@ -2744,7 +3421,7 @@
         param: { name: PLUGIN_ID + '_reset_all', type: 'button' },
         field: {
           name: 'Сбросить настройки по умолчанию',
-          description: 'Вернуть все категории, порядок рядов и окно выбора'
+          description: 'Вернуть все категории, комбинацию, порядок рядов и окно выбора'
         },
         onChange: resetAllSettings
       });
@@ -2770,12 +3447,13 @@
       addSettingsSection();
       patchMainScreen();
       setTimeout(addLeftMenuButtons, 500);
+      setTimeout(addLeftMenuButtons, 1600);
       hookAppEvents();
       hookPlaybackAndCardEvents();
 
       var sm = getStartMode();
       if (sm === 'ask') setTimeout(showModeModal, 800);
-      else if (sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 800);
+      else if (sm === 'combo' || sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 800);
     } catch (e) {
       logWarn('init', e);
     }
@@ -2795,3 +3473,4 @@
     logWarn('bootstrap', e);
   }
 })();
+
