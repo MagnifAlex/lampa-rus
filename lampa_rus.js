@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v40';
+  var PLUGIN_VER = 'v41';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 8;
 
@@ -1018,8 +1018,8 @@
       .concat(wMoviePair('scifi', 'Научная фантастика', 'Лучшая научная фантастика', GENRE.SCIFI))
       .concat(wMoviePair('fantasy', 'Фэнтези', 'Лучшее фэнтези', GENRE.FANTASY))
       .concat(wMoviePair('thriller', 'Триллеры', 'Лучшие триллеры', GENRE.THRILLER))
+      .concat(wMoviePair('detective', 'Детективы', 'Лучшие детективы', GENRE.MYSTERY))
       .concat(wMoviePair('action', 'Боевики и приключения', 'Лучшие боевики и приключения', GENRE.ACTION + '%7C' + GENRE.ADVENTURE))
-      .concat(wMoviePair('detective', 'Детективы и криминал', 'Лучшие детективы и криминал', GENRE.MYSTERY + '%7C' + GENRE.CRIME))
       .concat(wMoviePair('comedy', 'Комедии', 'Лучшие комедии', GENRE.COMEDY))
       .concat(wMoviePair('drama', 'Драмы и мелодрамы', 'Лучшие драмы и мелодрамы', GENRE.DRAMA + '%7C' + GENRE.MELODRAMA))
       .concat(wMoviePair('horror', 'Ужасы', 'Лучшие ужасы', GENRE.HORROR))
@@ -1027,7 +1027,8 @@
 
     var tvGenreRows = []
       .concat(wTvPair('scifi', 'Фантастика и фэнтези', GENRE.TV_SCIFI_FANTASY))
-      .concat(wTvPair('detective', 'Триллеры и детективы', GENRE.MYSTERY + '%7C' + GENRE.CRIME))
+      .concat(wTvPair('detective', 'Детективы', GENRE.MYSTERY))
+      .concat(wTvPair('crime', 'Криминал и триллеры', GENRE.CRIME))
       .concat(wTvPair('action', 'Боевики и приключения', GENRE.TV_ACTION_ADV))
       .concat(wTvPair('comedy', 'Комедии', GENRE.COMEDY))
       .concat(wTvPair('drama', 'Драмы', GENRE.DRAMA))
@@ -1938,7 +1939,7 @@
         items: [
           { title: 'Мир (главная)', subtitle: 'Новинки, лучшее с 2000 г. и классика (11 рядов)', mode: 'world', selected: true },
           { title: 'Мир: Фильмы (жанры)', subtitle: '9 жанров фильмов — новые и лучшие с 2000 г.', mode: 'world_movies' },
-          { title: 'Мир: Сериалы (жанры)', subtitle: '6 жанров сериалов — новые и лучшие с 2000 г.', mode: 'world_tv' },
+          { title: 'Мир: Сериалы (жанры)', subtitle: '7 жанров сериалов — новые и лучшие с 2000 г.', mode: 'world_tv' },
           { title: 'Мировая классика (1960–1999)', subtitle: 'Классические фильмы, сериалы и мультфильмы', mode: 'world_classic' }
         ],
         onSelect: function (item) {
