@@ -2,7 +2,7 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v36';
+  var PLUGIN_VER = 'v37';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 4;
 
@@ -54,6 +54,19 @@
         console.warn('[lampa_rus ' + PLUGIN_VER + '] ' + ctx + ':', err);
       }
     } catch (e) {}
+  }
+
+  function resetBackground() {
+    try {
+      if (!window.Lampa || !Lampa.Background) return;
+      if (typeof Lampa.Background.immediately === 'function') {
+        Lampa.Background.immediately('');
+      } else if (typeof Lampa.Background.change === 'function') {
+        Lampa.Background.change('');
+      }
+    } catch (e) {
+      logWarn('resetBackground', e);
+    }
   }
 
   function injectStyles() {
@@ -502,6 +515,7 @@
   function refreshCurrentGrid(active) {
     try {
       if (!active || active.source !== PLUGIN_ID) return;
+      resetBackground();
       Lampa.Activity.replace({
         url: active.url,
         title: active.title,
@@ -1224,6 +1238,7 @@
   function reloadMain(mode) {
     try {
       requestQueue = [];
+      resetBackground();
       currentMode = mode;
       patchMainScreen();
 
@@ -1626,9 +1641,19 @@
       if (window.Lampa && Lampa.Listener) {
         Lampa.Listener.follow('activity', function (e) {
           try {
-            if (e && (e.type === 'start' || e.type === 'back') && e.component === 'main') {
+            if (!e || (e.type !== 'start' && e.type !== 'back')) return;
+
+            var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
+              ? Lampa.Activity.active()
+              : null;
+            var isOurGrid = e.component === 'category_full' && (e.source === PLUGIN_ID || (active && active.source === PLUGIN_ID));
+
+            if (e.component === 'main') {
+              resetBackground();
               if (settingsDirty) applyDirtySettings();
               else if (getStartMode() === 'ru' && lastRenderedMode !== 'ru') setTimeout(ensureRuMainIfNeeded, 200);
+            } else if (isOurGrid) {
+              resetBackground();
             }
           } catch (err) {
             logWarn('activityListener', err);
