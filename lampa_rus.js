@@ -2,12 +2,12 @@
   'use strict';
 
   var PLUGIN_ID = 'ru_only_main';
-  var PLUGIN_VER = 'v42';
+  var PLUGIN_VER = 'v43';
   var CACHE_TTL_MS = 15 * 60 * 1000; // 15 минут
   var MAX_CONCURRENT = 8;
 
   var initialized = false;
-  var currentMode = 'ru'; // 'ru', 'world', 'standard'
+  var currentMode = 'ru'; // 'ru', 'world', 'tr', 'standard'
   var pendingMode = null;
   var lastRenderedMode = null;
   var isModalOpen = false;
@@ -31,6 +31,7 @@
   var cachedDay = '';
   var cachedRuBlocks = null;
   var cachedWorldBlocks = null;
+  var cachedTrBlocks = null;
 
   var GENRE = {
     ACTION: 28,
@@ -139,7 +140,7 @@
   function getStartMode() {
     try {
       var val = Lampa.Storage.get(PLUGIN_ID + '_start_mode', 'ask');
-      if (val === 'ru' || val === 'world' || val === 'standard' || val === 'ask') return val;
+      if (val === 'ru' || val === 'world' || val === 'tr' || val === 'standard' || val === 'ask') return val;
     } catch (e) {
       logWarn('getStartMode', e);
     }
@@ -809,11 +810,11 @@
                     } else if (item._ru_grid_action === 'toggle_watched') {
                       toggleWatched(item._ru_card);
                       settingsDirty = true;
-                      if (isOurGrid) refreshCurrentGrid(active);
+                      refreshActiveWatchingView();
                     } else if (item._ru_grid_action === 'toggle_watching') {
                       toggleWatching(item._ru_card);
                       settingsDirty = true;
-                      if (isOurGrid) refreshCurrentGrid(active);
+                      refreshActiveWatchingView();
                     } else if (item._ru_grid_action === 'open_card') {
                       openCardFullForced(item._ru_card);
                     }
@@ -871,7 +872,7 @@
     }
   }
 
-  // --- Унифицированная конфигурация блоков и рядов (Наше кино + Мир) ---
+  // --- Унифицированная конфигурация блоков и рядов (Наше кино + Мир + Турецкое) ---
 
   function makeRow(id, title, media, opts) {
     var dateField = media === 'tv' ? 'first_air_date' : 'primary_release_date';
@@ -889,7 +890,8 @@
       title: title,
       endpoint: 'discover/' + media + '?' + q.join('&'),
       isBest: !!opts.best,
-      excludeRu: !!opts.world,
+      excludeRuTr: !!opts.world,
+      requireRuLoc: !!opts.requireRuLoc,
       isWorldAnimation: !!(opts.world && opts.isAnimation)
     };
   }
@@ -900,6 +902,7 @@
       cachedDay = today;
       cachedRuBlocks = null;
       cachedWorldBlocks = null;
+      cachedTrBlocks = null;
     }
     return today;
   }
@@ -1116,10 +1119,110 @@
     return cachedWorldBlocks;
   }
 
-  // --- Порядок рядов для главных страниц («Наше кино» и «Мир») ---
+  function getTrBlocksConfig() {
+    var today = ensureDayCache();
+    if (cachedTrBlocks) return cachedTrBlocks;
+
+    var recentFrom3Y = (new Date().getFullYear() - 3) + '-01-01';
+    var y2005 = '2005-01-01';
+    var trCountry = 'with_origin_country=TR&with_original_language=tr';
+    var tvJunk = '99,10763,10764,10767,' + GENRE.ANIMATION;
+    var movieJunk = '99,' + GENRE.ANIMATION;
+
+    function trRow(id, title, media, opts) {
+      opts.country = trCountry;
+      opts.requireRuLoc = true;
+      return makeRow(id, title, media, opts);
+    }
+
+    function trTvPair(id, label, genres, votesNew, votesBest) {
+      return [
+        trRow('tr_tv_' + id, 'Сериалы: ' + label, 'tv', {
+          genres: genres, dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: votesNew || 3
+        }),
+        trRow('tr_tv_' + id + '_best', 'Лучшие сериалы: ' + label, 'tv', {
+          genres: genres, dateGte: y2005, dateLte: today, without: tvJunk, best: true, votes: votesBest || 10
+        })
+      ];
+    }
+
+    function trMoviePair(id, titleNew, titleBest, genres, votesNew, votesBest) {
+      return [
+        trRow('tr_m_' + id, titleNew, 'movie', {
+          genres: genres, dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: votesNew || 5
+        }),
+        trRow('tr_m_' + id + '_best', titleBest, 'movie', {
+          genres: genres, dateGte: y2005, dateLte: today, without: movieJunk, best: true, votes: votesBest || 15
+        })
+      ];
+    }
+
+    var trTvGenreRows = []
+      .concat(trTvPair('drama', 'Мелодрамы и драмы', GENRE.DRAMA + '%7C' + GENRE.SOAP, 3, 12))
+      .concat(trTvPair('romcom', 'Романтические комедии', GENRE.COMEDY, 3, 10))
+      .concat(trTvPair('family', 'Семейные саги', GENRE.FAMILY, 2, 5))
+      .concat(trTvPair('history', 'Исторические и костюмированные', GENRE.TV_WAR_POLITICS, 2, 5))
+      .concat(trTvPair('detective', 'Детективы и интриги', GENRE.MYSTERY + '%7C' + GENRE.CRIME, 3, 10));
+
+    var trMovieGenreRows = []
+      .concat(trMoviePair('melo', 'Мелодрамы', 'Лучшие мелодрамы', GENRE.MELODRAMA, 5, 15))
+      .concat(trMoviePair('drama', 'Драмы', 'Лучшие драмы', GENRE.DRAMA, 5, 20))
+      .concat(trMoviePair('comedy', 'Комедии', 'Лучшие комедии', GENRE.COMEDY, 5, 15))
+      .concat(trMoviePair('family', 'Семейные фильмы', 'Лучшие семейные фильмы', GENRE.FAMILY, 3, 10))
+      .concat(trMoviePair('detective', 'Детективы и триллеры', 'Лучшие детективы и триллеры', GENRE.MYSTERY + '%7C' + GENRE.THRILLER, 3, 10));
+
+    cachedTrBlocks = [
+      {
+        id: 'tr_series_main',
+        group: 'main',
+        title: 'Турецкие сериалы',
+        rows: [
+          trRow('tr_new_series', 'Новые турецкие сериалы', 'tv', { dateGte: recentFrom3Y, dateLte: today, without: tvJunk, votes: 5 }),
+          trRow('tr_best_series', 'Лучшие турецкие сериалы', 'tv', { dateGte: y2005, dateLte: today, without: tvJunk, best: true, votes: 15 }),
+          trRow('tr_main_romcom', 'Сериалы: Романтические комедии', 'tv', { genres: GENRE.COMEDY, dateGte: y2005, dateLte: today, without: tvJunk, best: true, votes: 10 }),
+          trRow('tr_main_drama', 'Сериалы: Драмы и мелодрамы', 'tv', { genres: GENRE.DRAMA + '%7C' + GENRE.SOAP, dateGte: y2005, dateLte: today, without: tvJunk, best: true, votes: 15 }),
+          trRow('tr_main_history', 'Сериалы: Исторические и костюмированные', 'tv', { genres: GENRE.TV_WAR_POLITICS, dateGte: y2005, dateLte: today, without: tvJunk, best: true, votes: 5 })
+        ]
+      },
+      {
+        id: 'tr_movies_main',
+        group: 'main',
+        title: 'Турецкие фильмы',
+        rows: [
+          trRow('tr_new_movies', 'Новые турецкие фильмы', 'movie', { dateGte: recentFrom3Y, dateLte: today, without: movieJunk, votes: 5 }),
+          trRow('tr_best_movies', 'Лучшие турецкие фильмы', 'movie', { dateGte: y2005, dateLte: today, without: movieJunk, best: true, votes: 20 }),
+          trRow('tr_main_melo_m', 'Фильмы: Мелодрамы', 'movie', { genres: GENRE.MELODRAMA, dateGte: y2005, dateLte: today, without: movieJunk, best: true, votes: 15 })
+        ]
+      },
+      {
+        id: 'tr_genres_tv',
+        group: 'tv',
+        isGenreBlock: true,
+        title: 'Турецкие сериалы по жанрам',
+        rows: trTvGenreRows
+      },
+      {
+        id: 'tr_genres_movie',
+        group: 'movies',
+        isGenreBlock: true,
+        title: 'Турецкие фильмы по жанрам',
+        rows: trMovieGenreRows
+      }
+    ];
+
+    return cachedTrBlocks;
+  }
+
+  function getBlocksForScope(scope) {
+    if (scope === 'world') return getWorldBlocksConfig();
+    if (scope === 'tr') return getTrBlocksConfig();
+    return getRuBlocksConfig();
+  }
+
+  // --- Порядок рядов для главных страниц («Наше кино», «Мир», «Турецкое») ---
 
   function getMainRowsMap(scope) {
-    var blocks = scope === 'world' ? getWorldBlocksConfig() : getRuBlocksConfig();
+    var blocks = getBlocksForScope(scope);
     var map = {};
     var defaultOrder = [];
 
@@ -1197,11 +1300,40 @@
     return false;
   }
 
-  function filterCards(results, excludeRu) {
+  function isTurkishItem(item) {
+    if (!item) return false;
+    if (item.original_language === 'tr') return true;
+    if (Array.isArray(item.origin_country) && item.origin_country.indexOf('TR') !== -1) {
+      return true;
+    }
+    return false;
+  }
+
+  function hasCyrillic(str) {
+    return typeof str === 'string' && /[а-яё]/i.test(str);
+  }
+
+  function filterCards(results, excludeRuTr, requireRuLoc) {
     if (!Array.isArray(results)) return [];
-    var base = excludeRu
-      ? results.filter(function (item) { return item && !isRussianItem(item); })
+    var base = excludeRuTr
+      ? results.filter(function (item) { return item && !isRussianItem(item) && !isTurkishItem(item); })
       : results;
+
+    if (requireRuLoc) {
+      var strictRu = base.filter(function (item) {
+        if (!item || !item.poster_path) return false;
+        var title = item.title || item.name || '';
+        return hasCyrillic(title) && hasCyrillic(item.overview);
+      });
+      if (strictRu.length >= 3) return strictRu;
+
+      var softRu = base.filter(function (item) {
+        if (!item || !item.poster_path) return false;
+        var title = item.title || item.name || '';
+        return hasCyrillic(title) || hasCyrillic(item.overview);
+      });
+      return softRu;
+    }
 
     var strict = base.filter(function (item) {
       return !!(item && item.poster_path && typeof item.overview === 'string' && item.overview.trim().length > 0);
@@ -1276,7 +1408,7 @@
         { page: 1 },
         function (json) {
           json = json || {};
-          var cleaned = filterCards(json.results, task.excludeRu);
+          var cleaned = filterCards(json.results, task.excludeRuTr, task.requireRuLoc);
           if (cleaned.length > 0) {
             responseCache[task.endpoint] = {
               ts: Date.now(),
@@ -1321,7 +1453,8 @@
       requestQueue.push({
         title: row.title,
         endpoint: row.endpoint,
-        excludeRu: !!row.excludeRu,
+        excludeRuTr: !!row.excludeRuTr,
+        requireRuLoc: !!row.requireRuLoc,
         isWorldAnimation: !!row.isWorldAnimation,
         screenSeen: screenSeen,
         call: call
@@ -1350,7 +1483,7 @@
   }
 
   function buildPartsForScope(scope, subview) {
-    var blocks = scope === 'world' ? getWorldBlocksConfig() : getRuBlocksConfig();
+    var blocks = getBlocksForScope(scope);
     var bestPos = getBestPosition();
     var screenSeen = {};
     var parts = [];
@@ -1411,6 +1544,9 @@
       'world_movies': 'Мир: Фильмы (жанры)',
       'world_tv': 'Мир: Сериалы (жанры)',
       'world_classic': 'Мировая классика',
+      'tr': 'Турецкое',
+      'tr_tv': 'Турецкие сериалы (жанры)',
+      'tr_movies': 'Турецкие фильмы (жанры)',
       'standard': 'Главная'
     };
     return titles[mode] || 'Главная';
@@ -1420,7 +1556,7 @@
     try {
       requestQueue = [];
       pendingMode = mode;
-      if (mode === 'ru' || mode === 'world' || mode === 'standard') {
+      if (mode === 'ru' || mode === 'world' || mode === 'tr' || mode === 'standard') {
         currentMode = mode;
       }
       patchMainScreen();
@@ -1451,8 +1587,7 @@
 
   function getTargetStartMode() {
     var sm = getStartMode();
-    if (sm === 'standard') return 'standard';
-    if (sm === 'world') return 'world';
+    if (sm === 'standard' || sm === 'world' || sm === 'tr') return sm;
     return 'ru';
   }
 
@@ -1476,7 +1611,7 @@
   function ensureCustomMainIfNeeded() {
     try {
       var sm = getStartMode();
-      if (sm !== 'ru' && sm !== 'world') return;
+      if (sm !== 'ru' && sm !== 'world' && sm !== 'tr') return;
       if (lastRenderedMode === sm) return;
 
       var active = Lampa.Activity && typeof Lampa.Activity.active === 'function'
@@ -1530,6 +1665,9 @@
         else if (mode === 'world_movies') parts = buildPartsForScope('world', 'movies');
         else if (mode === 'world_tv') parts = buildPartsForScope('world', 'tv');
         else if (mode === 'world_classic') parts = buildPartsForScope('world', 'classic');
+        else if (mode === 'tr') parts = buildPartsForScope('tr', 'main');
+        else if (mode === 'tr_tv') parts = buildPartsForScope('tr', 'tv');
+        else if (mode === 'tr_movies') parts = buildPartsForScope('tr', 'movies');
         else parts = buildPartsForScope('ru', 'main');
 
         Lampa.Api.partNext(parts, parts.length, oncomplite, onerror);
@@ -1609,6 +1747,7 @@
         buttons: [
           { name: 'Наше кино', onSelect: function () { applyMode('ru'); } },
           { name: 'Мир', onSelect: function () { applyMode('world'); } },
+          { name: 'Турецкое', onSelect: function () { applyMode('tr'); } },
           { name: 'Стандарт', onSelect: function () { applyMode('standard'); } }
         ],
         onBack: function () { applyMode('ru'); }
@@ -1636,7 +1775,7 @@
 
       if (active && active.component !== 'main') return;
       if (sm === 'ask') setTimeout(showModeModal, 300);
-      else if (sm === 'ru' || sm === 'world') setTimeout(ensureCustomMainIfNeeded, 300);
+      else if (sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 300);
     } catch (e) {
       logWarn('handleAppResume', e);
     }
@@ -1852,7 +1991,7 @@
           try {
             if (e && (e.type === 'start' || e.type === 'back') && e.component === 'main') {
               if (settingsDirty) applyDirtySettings();
-              else if (getStartMode() === 'ru' || getStartMode() === 'world') {
+              else if (getStartMode() === 'ru' || getStartMode() === 'world' || getStartMode() === 'tr') {
                 setTimeout(ensureCustomMainIfNeeded, 200);
               }
             }
@@ -1889,7 +2028,7 @@
     }
   }
 
-  // --- Боковое меню (подменю «Наше кино» и «Мир») ---
+  // --- Боковое меню (подменю «Наше кино», «Мир» и «Турецкое») ---
 
   function backToController(controllerName) {
     try {
@@ -1960,6 +2099,32 @@
     }
   }
 
+  function openTrMenuSelect() {
+    try {
+      if (!window.Lampa || !Lampa.Select) {
+        reloadMain('tr', true);
+        return;
+      }
+
+      Lampa.Select.show({
+        title: 'Турецкое — выберите раздел',
+        _ru_custom_select: true,
+        items: [
+          { title: 'Турецкое (главная)', subtitle: 'Сериалы, ромкомы, мелодрамы и фильмы (8 рядов)', mode: 'tr', selected: true },
+          { title: 'Турецкие сериалы (жанры)', subtitle: '5 жанров — новые и лучшие с 2005 г.', mode: 'tr_tv' },
+          { title: 'Турецкие фильмы (жанры)', subtitle: '5 жанров — мелодрамы, драмы, комедии и др.', mode: 'tr_movies' }
+        ],
+        onSelect: function (item) {
+          if (item && item.mode) reloadMain(item.mode, true);
+        },
+        onBack: function () { backToController('menu'); }
+      });
+    } catch (e) {
+      logWarn('openTrMenuSelect', e);
+      reloadMain('tr', true);
+    }
+  }
+
   function addMenuItem($menuList, actionId, title, svgIco, onEnter) {
     if ($('.menu__item[data-action="' + actionId + '"]').length) return;
     var item = $(
@@ -1985,6 +2150,9 @@
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>' +
         '<path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+      var icoTr =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
       var icoWatching =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -1994,6 +2162,7 @@
 
       addMenuItem($menuList, PLUGIN_ID, 'Наше кино', icoMain, openRuMenuSelect);
       addMenuItem($menuList, PLUGIN_ID + '_menu_world', 'Мир', icoWorld, openWorldMenuSelect);
+      addMenuItem($menuList, PLUGIN_ID + '_menu_tr', 'Турецкое', icoTr, openTrMenuSelect);
 
       addMenuItem($menuList, PLUGIN_ID + '_menu_watching', 'Смотрю сейчас', icoWatching, function () {
         openFullScreenList('watching', 'Смотрю сейчас');
@@ -2248,9 +2417,10 @@
         return;
       }
 
+      var scopeLabel = scope === 'world' ? 'Мир' : (scope === 'tr' ? 'Турецкое' : 'Наше кино');
       var total = items.length;
       Lampa.Select.show({
-        title: 'Порядок рядов: ' + (scope === 'world' ? 'Мир' : 'Наше кино'),
+        title: 'Порядок рядов: ' + scopeLabel,
         _ru_custom_select: true,
         items: items,
         onSelect: function (item) {
@@ -2274,7 +2444,7 @@
       Lampa.Storage.set(PLUGIN_ID + '_exclude_anime', true);
       currentMode = 'ru';
 
-      var allBlocks = getRuBlocksConfig().concat(getWorldBlocksConfig());
+      var allBlocks = getRuBlocksConfig().concat(getWorldBlocksConfig()).concat(getTrBlocksConfig());
       for (var i = 0; i < allBlocks.length; i++) {
         var b = allBlocks[i];
         Lampa.Storage.set(PLUGIN_ID + '_block_' + b.id, true);
@@ -2284,6 +2454,7 @@
       }
       saveMainOrder('ru', getMainRowsMap('ru').defaultOrder);
       saveMainOrder('world', getMainRowsMap('world').defaultOrder);
+      saveMainOrder('tr', getMainRowsMap('tr').defaultOrder);
       responseCache = {};
       settingsDirty = true;
 
@@ -2300,7 +2471,7 @@
 
       Lampa.SettingsApi.addComponent({
         component: PLUGIN_ID,
-        name: 'Наше кино и Мир',
+        name: 'Наше, Мир и Турецкое',
         icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10,9 16,12 10,15" fill="currentColor" stroke="none"/></svg>'
       });
 
@@ -2313,6 +2484,7 @@
             'ask': 'Спрашивать при запуске (5 сек)',
             'ru': 'Всегда «Наше кино»',
             'world': 'Всегда «Мир»',
+            'tr': 'Всегда «Турецкое»',
             'standard': 'Всегда «Стандарт»'
           },
           default: 'ask'
@@ -2506,6 +2678,49 @@
       Lampa.SettingsApi.addParam({
         component: PLUGIN_ID,
         param: { type: 'title' },
+        field: { name: 'Турецкое' }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_tr_blocks_btn', type: 'button' },
+        field: {
+          name: 'Категории главной «Турецкое»',
+          description: 'Включить или скрыть Турецкие сериалы или Турецкие фильмы'
+        },
+        onChange: function () {
+          var mainTrBlocks = getTrBlocksConfig().filter(function (b) {
+            return b.group === 'main' || !!b.inMain;
+          });
+          openBlocksToggleSelect('Категории главной «Турецкое»', mainTrBlocks, null);
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_tr_rows_btn', type: 'button' },
+        field: {
+          name: 'Тонкая настройка рядов «Турецкое»',
+          description: 'Включить или скрыть отдельные подборки сериалов и фильмов'
+        },
+        onChange: function () {
+          openRowsByBlockPicker('Ряды «Турецкое»', getTrBlocksConfig());
+        }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { name: PLUGIN_ID + '_tr_order_btn', type: 'button' },
+        field: {
+          name: 'Порядок рядов главной «Турецкое»',
+          description: 'Переместить любой ряд главной выше, ниже, наверх или вниз'
+        },
+        onChange: function () { openRowOrderSelect('tr', null); }
+      });
+
+      Lampa.SettingsApi.addParam({
+        component: PLUGIN_ID,
+        param: { type: 'title' },
         field: { name: 'Управление' }
       });
 
@@ -2560,7 +2775,7 @@
 
       var sm = getStartMode();
       if (sm === 'ask') setTimeout(showModeModal, 800);
-      else if (sm === 'ru' || sm === 'world') setTimeout(ensureCustomMainIfNeeded, 800);
+      else if (sm === 'ru' || sm === 'world' || sm === 'tr') setTimeout(ensureCustomMainIfNeeded, 800);
     } catch (e) {
       logWarn('init', e);
     }
